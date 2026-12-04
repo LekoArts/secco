@@ -4,6 +4,17 @@ import { join } from 'pathe'
 import { logger } from './logger'
 import { difference, intersection } from './underscore'
 
+/**
+ * Remove every occurrence in place so the removal is visible to the caller and
+ * to sibling recursive calls that share the same array.
+ */
+function removeFromSeenPackages(seenPackages: Array<string>, packageName: string) {
+  for (let index = seenPackages.length - 1; index >= 0; index -= 1) {
+    if (seenPackages[index] === packageName)
+      seenPackages.splice(index, 1)
+  }
+}
+
 interface TraversePackageDependenciesArgs {
   sourcePackages: SourcePackages
   packages: Array<string>
@@ -25,14 +36,14 @@ export function traversePkgDeps({ sourcePackages, packages, packageNamesToFilePa
       else {
         logger.error(`"${p}" doesn't exist in source location`)
         // Remove package from seenPackages
-        seenPackages = seenPackages.filter(seenPkg => seenPkg !== p)
+        removeFromSeenPackages(seenPackages, p)
         return
       }
     }
     catch (e) {
       logger.error(`"${p}" doesn't exist in source location`, e)
       // Remove package from seenPackages
-      seenPackages = seenPackages.filter(seenPkg => seenPkg !== p)
+      removeFromSeenPackages(seenPackages, p)
       return
     }
 
