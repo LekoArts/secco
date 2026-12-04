@@ -39,8 +39,13 @@ export function adjustDeps({ deps, packagesToInstall, newlyPublishedPackageVersi
  * Once this work is done, a mere `npm install` will install the packages from the local registry.
  */
 export function setNpmTagInDeps({ packageJson, packagesToInstall, newlyPublishedPackageVersions }: SetNpmTagInDepsArgs) {
-  // Make a new object to avoid mutating the original package.json
+  // Make a new object (and new dependency maps) to avoid mutating the original package.json
   const pkgJson = { ...packageJson }
+  for (const field of ['dependencies', 'devDependencies', 'peerDependencies'] as const) {
+    const deps = pkgJson[field]
+    if (deps)
+      pkgJson[field] = { ...deps }
+  }
   let changed = false
 
   // Adjust all dependencies. If any of them are changed, `changed` should be set to true
