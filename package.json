@@ -70,6 +70,7 @@
   "devDependencies": {
     "@antfu/eslint-config": "^10.0.0",
     "@changesets/cli": "^3.0.3",
+    "@tanstack/oracles": "^0.0.1",
     "@total-typescript/ts-reset": "^0.6.1",
     "@types/fs-extra": "^11.0.4",
     "@types/js-yaml": "^4.0.9",
@@ -82,6 +83,7 @@
     "changesets-changelog-github-local": "^1.0.1",
     "eslint": "^10.15.0",
     "eslint-plugin-depend": "^1.5.0",
+    "fast-check": "^4.11.0",
     "get-port": "^7.2.0",
     "lint-staged": "^17.6.1",
     "publint": "^0.3.25",
