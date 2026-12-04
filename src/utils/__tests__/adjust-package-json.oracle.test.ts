@@ -23,6 +23,7 @@ import { differs, oracleProperty, pass, violation } from '@tanstack/oracles'
  * and `optionalDependencies` are never pinned or protocol-resolved.
  */
 import { adjustPackageJson } from '../adjust-package-json'
+import { logger } from '../logger'
 
 const CLI_NAME = 'secco'
 const PUBLISHED_SIBLING = 'pkg-b'
@@ -37,12 +38,14 @@ type EntryKind
     | 'sibling'
     | 'sibling-versionless'
     | 'sibling-unmapped'
+    | 'sibling-null-manifest'
     | 'workspace'
     | 'catalog-default'
     | 'catalog-default-missing'
     | 'catalog-default-absent'
     | 'catalog-named'
     | 'catalog-missing'
+    | 'plain-shadowed-catalog'
 
 interface Entry {
   kind: EntryKind
@@ -78,12 +81,14 @@ const entries = {
   'sibling': { kind: 'sibling', name: PUBLISHED_SIBLING, specifier: '^2.0.0' },
   'sibling-versionless': { kind: 'sibling-versionless', name: PUBLISHED_SIBLING, specifier: '^2.0.0' },
   'sibling-unmapped': { kind: 'sibling-unmapped', name: PUBLISHED_SIBLING, specifier: '^2.0.0' },
+  'sibling-null-manifest': { kind: 'sibling-null-manifest', name: PUBLISHED_SIBLING, specifier: '^2.0.0' },
   'catalog-default': { kind: 'catalog-default', name: 'cat-dep', specifier: 'catalog:' },
   'catalog-default-explicit': { kind: 'catalog-default', name: 'cat-dep', specifier: 'catalog:default' },
   'catalog-default-missing': { kind: 'catalog-default-missing', name: 'cat-dep', specifier: 'catalog:' },
   'catalog-default-absent': { kind: 'catalog-default-absent', name: 'cat-dep', specifier: 'catalog:' },
   'catalog-named': { kind: 'catalog-named', name: 'named-dep', specifier: 'catalog:react' },
   'catalog-missing': { kind: 'catalog-missing', name: 'missing-dep', specifier: 'catalog:react' },
+  'plain-shadowed-catalog': { kind: 'plain-shadowed-catalog', name: 'plain-dep', specifier: '1.0.0' },
 } satisfies Record<string, Entry>
 
 const workspaceEntries: ReadonlyArray<Entry> = [
@@ -125,6 +130,12 @@ function workspaceManifest(history: History) {
     lines.push('catalog:', '  other-dep: 1.0.0')
   if (history.entry.kind === 'catalog-named') {
     lines.push('catalogs:', '  react:', `    ${history.entry.name}: 2.5.0`)
+  }
+  if (history.entry.kind === 'plain-shadowed-catalog') {
+    // A catalog literally named `undefined` distinguishes the catalog-prefix
+    // guard: `'1.0.0'.split(':')[1]` is `undefined`, so only a checked prefix
+    // keeps this plain specifier literal.
+    lines.push('catalogs:', '  undefined:', `    ${history.entry.name}: 7.7.7`)
   }
   return `${lines.join('\n')}\n`
 }
@@ -172,6 +183,29 @@ function expectedEntryValue(history: History) {
   return entry.specifier
 }
 
+/** The pnpm workspace features the approved laws say the call adjusts. */
+function expectedFeatures(history: History) {
+  if (history.pm !== 'pnpm' || history.pmUndetected || !history.hasWorkspaces || history.field === 'devDependencies')
+    return []
+
+  if (history.entry.kind === 'workspace')
+    return ['workspace:']
+  if (history.entry.kind === 'catalog-default')
+    return ['catalog:default']
+  if (history.entry.kind === 'catalog-named')
+    return ['catalog:<name>']
+  return []
+}
+
+const DEBUG_PREFIX = `Adjusted pnpm workspaces features for pkg-a: `
+
+function expectedDebugMessage(history: History) {
+  const features = expectedFeatures(history)
+  return features.length > 0
+    ? `${DEBUG_PREFIX}${features.join(', ')}`
+    : undefined
+}
+
 function expectedOf(history: History): Expected {
   const source = sourceManifest(history)
   const version = `${history.version}-${CLI_NAME}-${history.postfix}`
@@ -210,14 +244,19 @@ async function drive(history: History, observe: (checkpoint: string, value: unkn
   const dir = await mkdtemp(join(tmpdir(), 'secco-oracle-'))
   const packageJsonPath = join(dir, 'package.json')
   const siblingDir = join(dir, 'packages', PUBLISHED_SIBLING)
+  const debugSpy = vi.spyOn(logger, 'debug')
+  const ignoreCalls: Array<{ packageName: string, contents: Array<string> }> = []
+  let ignoreReverts = 0
 
   try {
     await mkdir(siblingDir, { recursive: true })
     const sourceString = JSON.stringify(sourceManifest(history))
     await writeFile(packageJsonPath, sourceString)
-    await writeFile(join(siblingDir, 'package.json'), JSON.stringify(history.entry.kind === 'sibling-versionless'
-      ? { name: PUBLISHED_SIBLING }
-      : { name: PUBLISHED_SIBLING, version: PUBLISHED_SIBLING_VERSION }))
+    await writeFile(join(siblingDir, 'package.json'), history.entry.kind === 'sibling-null-manifest'
+      ? 'null'
+      : JSON.stringify(history.entry.kind === 'sibling-versionless'
+          ? { name: PUBLISHED_SIBLING }
+          : { name: PUBLISHED_SIBLING, version: PUBLISHED_SIBLING_VERSION }))
     if (history.hasWorkspaces)
       await writeFile(join(dir, 'pnpm-workspace.yaml'), workspaceManifest(history))
 
@@ -247,7 +286,15 @@ async function drive(history: History, observe: (checkpoint: string, value: unkn
         packagesToPublish: history.entry.kind.startsWith('sibling')
           ? [PUBLISHED_SIBLING]
           : [],
-        ignorePackageJsonChanges: () => () => {},
+        ignorePackageJsonChanges: (packageName, contents) => {
+          ignoreCalls.push({
+            packageName,
+            contents: [...contents],
+          })
+          return () => {
+            ignoreReverts += 1
+          }
+        },
         versionPostfix: history.postfix,
         source,
       })
@@ -255,6 +302,10 @@ async function drive(history: History, observe: (checkpoint: string, value: unkn
 
       observe('written', JSON.parse(await readFile(packageJsonPath, 'utf8')))
       observe('version', result.newPackageVersion)
+      observe('debug', debugSpy.mock.calls
+        .map(call => String(call[0]))
+        .filter(message => message.startsWith(DEBUG_PREFIX)))
+      observe('ignoreCalls', ignoreCalls)
     }
     catch (error) {
       observe('threw', error instanceof Error
@@ -262,12 +313,21 @@ async function drive(history: History, observe: (checkpoint: string, value: unkn
         : String(error))
     }
     finally {
-      revert?.()
+      try {
+        revert?.()
+      }
+      catch (error) {
+        observe('revertThrew', error instanceof Error
+          ? error.message
+          : String(error))
+      }
+      observe('ignoreReverts', ignoreReverts)
     }
 
     observe('restored', await readFile(packageJsonPath, 'utf8'))
   }
   finally {
+    debugSpy.mockRestore()
     await rm(dir, { recursive: true, force: true })
   }
 }
@@ -393,7 +453,7 @@ oracleProperty<History, Expected>({
   law: {
     statement: 'For a pnpm source with workspaces, `catalog:` and `catalog:default` become the default catalog\'s version and `catalog:<name>` becomes that named catalog\'s version, in dependencies, peerDependencies and optionalDependencies. An entry the catalog does not define stays literal; other package managers keep the specifier (Reading B).',
     authority: 'src/utils/adjust-package-json.ts:16 and approved laws 4 and 6 on 2026-12-04',
-    limits: 'Catalog versions are fixed fixtures (default 1.5.0, `react` 2.5.0); an entry the catalog does not define, or a workspace with no catalog, stays literal. The missing-entry reading is the approved one.',
+    limits: 'Catalog versions are fixed fixtures (default 1.5.0, `react` 2.5.0); an entry the catalog does not define, or a workspace with no catalog, stays literal. The missing-entry reading is the approved one. A fixture with a catalog named `undefined` covers a plain specifier staying literal.',
   },
   owns: ['src/utils/adjust-package-json.ts#adjustPackageJson'],
   histories: every(PMS, INSTALL_FIELDS, [
@@ -404,6 +464,7 @@ oracleProperty<History, Expected>({
     entries['catalog-named'],
     entries['catalog-missing'],
     entries['plain-cataloged'],
+    entries['plain-shadowed-catalog'],
   ]),
   label: labelOf,
   model: history => expectedOf(history),
@@ -493,4 +554,119 @@ oracleProperty<History, Expected>({
       return violation('version', lawNoThrow, 'the call did not return a string newPackageVersion')
     return pass
   },
+})
+
+/* ------------------------------------------------------------------------- */
+/* Law 8: the pnpm workspace debug log names exactly the adjusted features.   */
+/* ------------------------------------------------------------------------- */
+
+const lawDebug = 'the pnpm workspace debug log names exactly the adjusted features'
+
+oracleProperty<History, Expected>({
+  id: 'adjust-package-json.debug-log',
+  law: {
+    statement: 'For a pnpm source with workspaces, when at least one install-relevant `workspace:`, default catalog or named catalog specifier was resolved, `logger.debug` reports `Adjusted pnpm workspaces features for <package>: <features>` with the resolved feature names in `workspace:`, `catalog:default`, `catalog:<name>` order. When nothing was resolved, no such message is logged.',
+    authority: 'src/utils/adjust-package-json.ts:52-55, 68, 91, 110 and 116-125, approved law 8 on 2026-12-04',
+    limits: 'Only messages with the `Adjusted pnpm workspaces features for pkg-a: ` prefix are observed; other debug output is out of scope.',
+  },
+  owns: ['src/utils/adjust-package-json.ts#adjustPackageJson'],
+  histories: [
+    ...PMS.flatMap(pm => [
+      history({ pm, field: 'dependencies', entry: workspaceEntries[0] }),
+      history({ pm, field: 'dependencies', entry: workspaceEntries[1] }),
+      history({ pm, field: 'peerDependencies', entry: entries['catalog-default'] }),
+      history({ pm, field: 'optionalDependencies', entry: entries['catalog-named'] }),
+      history({ pm, field: 'dependencies', entry: entries['catalog-missing'] }),
+      history({ pm, field: 'devDependencies', entry: workspaceEntries[0] }),
+    ]),
+    history({ pm: 'pnpm', field: 'dependencies', entry: entries.plain }),
+    history({ pm: 'pnpm', field: 'dependencies', entry: entries['plain-cataloged'] }),
+    history({ pm: 'pnpm', field: 'dependencies', entry: entries['catalog-default-missing'] }),
+    history({ pm: 'pnpm', field: 'dependencies', entry: entries['catalog-default-absent'] }),
+    history({
+      pm: 'pnpm',
+      field: 'dependencies',
+      entry: workspaceEntries[0],
+      hasWorkspaces: false,
+    }),
+    history({
+      pm: 'pnpm',
+      field: 'dependencies',
+      entry: workspaceEntries[0],
+      pmUndetected: true,
+    }),
+  ],
+  label: labelOf,
+  model: history => expectedOf(history),
+  driver: drive,
+  check: guardedCheck(lawDebug, (history, observations) => {
+    const expected = expectedDebugMessage(history)
+    const logged = (observationOf(observations, 'debug') as Array<string> | undefined) ?? []
+    const expectedMessages = expected === undefined
+      ? []
+      : [expected]
+    return differs('debug', lawDebug, logged, expectedMessages) ?? pass
+  }),
+})
+
+/* ------------------------------------------------------------------------- */
+/* Law 9: the watcher ignore callback and its revert.                         */
+/* ------------------------------------------------------------------------- */
+
+const lawIgnore = 'the ignore callback receives the package name and both manifest strings, and its revert runs on cleanup'
+
+oracleProperty<History, Expected>({
+  id: 'adjust-package-json.ignore-callback',
+  law: {
+    statement: 'Every call invokes `ignorePackageJsonChanges(packageName, [originalString, adjustedString])` exactly once with the package name and the manifest bytes before and after adjustment. Running `revertAdjustPackageJson` invokes the callback\'s returned revert exactly once and does not throw.',
+    authority: 'src/utils/adjust-package-json.ts:130 and 136-140 plus the `ignorePackageJsonChanges` contract in src/watcher.ts:143-149 (approved law 9 on 2026-12-04)',
+    limits: 'The callback is driven through the oracle harness; its own watcher bookkeeping is not observed.',
+  },
+  owns: ['src/utils/adjust-package-json.ts#adjustPackageJson'],
+  histories: every(['pnpm', 'npm'], INSTALL_FIELDS, [entries.plain, entries.sibling], { hasWorkspaces: true }),
+  label: labelOf,
+  model: history => expectedOf(history),
+  driver: drive,
+  check: guardedCheck(lawIgnore, (history, observations, expected) => {
+    const calls = (observationOf(observations, 'ignoreCalls') as Array<{ packageName: string, contents: Array<string> }> | undefined) ?? []
+    const expectedCalls = [
+      {
+        packageName: 'pkg-a',
+        contents: [
+          expected.sourceString,
+          JSON.stringify(expected.manifest),
+        ],
+      },
+    ]
+    return differs('ignoreCalls', lawIgnore, calls, expectedCalls)
+      ?? differs('ignoreReverts', lawIgnore, observationOf(observations, 'ignoreReverts'), 1)
+      ?? differs('revertThrew', lawIgnore, observationOf(observations, 'revertThrew'), undefined)
+      ?? pass
+  }),
+})
+
+/* ------------------------------------------------------------------------- */
+/* Law 10: a sibling manifest that is not an object is treated as versionless. */
+/* ------------------------------------------------------------------------- */
+
+const lawNullSibling = 'a sibling package.json that does not parse to an object is treated as versionless'
+
+oracleProperty<History, Expected>({
+  id: 'adjust-package-json.null-sibling-manifest',
+  law: {
+    statement: 'For every install-relevant field, when a published sibling\'s package.json parses to `null`, the entry keeps its specifier and the call still returns a published version instead of throwing.',
+    authority: 'the optional-chain defence in src/utils/adjust-package-json.ts:38-41 and approved law 10 on 2026-12-04',
+    limits: 'Only the `null` document is sampled; other malformed JSON is out of scope.',
+  },
+  owns: ['src/utils/adjust-package-json.ts#adjustPackageJson'],
+  histories: every(PMS, INSTALL_FIELDS, [entries['sibling-null-manifest']], { hasWorkspaces: false }),
+  label: labelOf,
+  model: history => expectedOf(history),
+  driver: drive,
+  check: guardedCheck(lawNullSibling, (history, observations, expected) => {
+    const written = observationOf(observations, 'written') as Record<string, unknown> | undefined
+    return differs(`written.${history.field}`, lawNullSibling, (written?.[history.field] as Record<string, string> | undefined)?.[history.entry.name], history.entry.specifier)
+      ?? differs('written.version', lawNullSibling, written?.version, expected.version)
+      ?? pass
+  }),
 })
