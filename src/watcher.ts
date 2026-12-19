@@ -20,6 +20,7 @@ import { prepareGracefulExit } from './verdaccio/cleanup-tasks'
 
 let numOfCopiedFiles = 0
 const MAX_COPY_RETRIES = 3
+export const WATCH_MODE_HINT = `Watching for changes. Stop with Ctrl+C or SIGTERM, or run "${CLI_NAME} --scan-once" to copy once and exit.`
 
 function quit() {
   prepareGracefulExit()
@@ -214,6 +215,10 @@ export async function watcher(source: Source, destination: Destination, packages
   let anyPackageNotInstalled = false
 
   const matchPackage = createPackageMatcher(packageNamesToFilePath)
+
+  // Scripts and agents waiting for secco to exit would otherwise hang without knowing why
+  if (!scanOnce && !process.stdout.isTTY)
+    process.stderr.write(`${WATCH_MODE_HINT}\n`)
 
   chokidar
     .watch(watchers, {

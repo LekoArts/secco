@@ -14,7 +14,7 @@ import { getDependantPackages } from '../utils/get-dependant-packages'
 import { logger } from '../utils/logger'
 import { traversePkgDeps } from '../utils/traverse-pkg-deps'
 import { publishPackagesAndInstall } from '../verdaccio'
-import { watcher } from '../watcher'
+import { WATCH_MODE_HINT, watcher } from '../watcher'
 
 // Mock all external dependencies first
 vi.mock('chokidar')
@@ -107,6 +107,38 @@ describe('watcher', () => {
       vi.clearAllMocks()
       await watcher(mockSource, mockDestination, undefined, { ...mockOptions, verbose: true })
       expect(setDefaultSpawnStdio).toHaveBeenCalledWith('inherit')
+    })
+
+    describe('non-TTY watch mode hint', () => {
+      const originalIsTTY = process.stdout.isTTY
+      let stderrWrite: ReturnType<typeof vi.spyOn>
+
+      beforeEach(() => {
+        stderrWrite = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+      })
+
+      afterEach(() => {
+        stderrWrite.mockRestore()
+        process.stdout.isTTY = originalIsTTY
+      })
+
+      it('should explain how to exit when watch mode starts without a terminal', async () => {
+        process.stdout.isTTY = false
+        await watcher(mockSource, mockDestination, undefined, mockOptions)
+        expect(stderrWrite).toHaveBeenCalledWith(`${WATCH_MODE_HINT}\n`)
+      })
+
+      it('should not print the hint in a terminal', async () => {
+        process.stdout.isTTY = true
+        await watcher(mockSource, mockDestination, undefined, mockOptions)
+        expect(stderrWrite).not.toHaveBeenCalled()
+      })
+
+      it('should not print the hint with --scan-once', async () => {
+        process.stdout.isTTY = false
+        await watcher(mockSource, mockDestination, undefined, { ...mockOptions, scanOnce: true })
+        expect(stderrWrite).not.toHaveBeenCalled()
+      })
     })
 
     it('should force verdaccio when destination has workspaces', async () => {

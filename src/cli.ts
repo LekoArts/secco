@@ -9,6 +9,18 @@ import { initialize } from './commands/init'
 import { CLI_NAME, CONFIG_FILE_NAME } from './constants'
 import { main } from './main'
 import { logger } from './utils/logger'
+import { getUnknownArguments, suggestOption } from './utils/suggest-option'
+
+// Long options of all commands, used to suggest a fix for mistyped flags
+const KNOWN_OPTIONS = [
+  'scan-once',
+  'force-verdaccio',
+  'verbose',
+  'help',
+  'version',
+  'source',
+  'yes',
+]
 
 const input = hideBin(process.argv)
 const yargsInstace = yargs(input)
@@ -95,6 +107,34 @@ Learn more: https://secco.lekoarts.de`)
   .alias('help', 'h')
   .alias('version', 'v')
   .wrap(yargsInstace.terminalWidth())
+  // Ignoring a mistyped flag like --scan-onc would silently start the never-ending watch mode
+  .strictOptions()
+  .recommendCommands()
+  .fail((msg, err) => {
+    // Errors thrown by command handlers keep yargs' default output
+    if (err) {
+      console.error(msg)
+      process.exit(1)
+    }
+    const unknownArguments = getUnknownArguments(msg)
+    const suggestions = unknownArguments
+      .map(arg => suggestOption(arg, KNOWN_OPTIONS))
+      .filter(Boolean)
+    const message = unknownArguments.length > 0
+      ? `Unknown ${unknownArguments.length > 1
+        ? 'options'
+        : 'option'}: ${unknownArguments.map(arg => `${arg.length > 1
+        ? '--'
+        : '-'}${arg}`).join(', ')}`
+      : msg
+    logger.fatal(`${message}${suggestions.length > 0
+      ? `\nDid you mean ${suggestions.join(', ')}?`
+      : ''}
+
+See the available options:
+  ${CLI_NAME} --help`)
+    process.exit(1)
+  })
   .showHelpOnFail(false)
   .detectLocale(false)
   .parseAsync()
