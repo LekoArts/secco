@@ -7,9 +7,11 @@ import { installDependencies } from 'nypm'
 import { join, relative } from 'pathe'
 import { CLI_NAME, DEFAULT_IGNORED, WATCH_EVENTS } from './constants'
 import { checkDepsChanges } from './utils/check-deps-changes'
+import { createFileCopier } from './utils/copy-file'
 import { getPackageJson } from './utils/file'
 import { getDependantPackages } from './utils/get-dependant-packages'
 import { logger } from './utils/logger'
+import { createPackageMatcher } from './utils/package-matcher'
 import { setDefaultSpawnStdio } from './utils/promisified-spawn'
 import { traversePkgDeps } from './utils/traverse-pkg-deps'
 import { intersection, uniq } from './utils/underscore'
@@ -55,29 +57,26 @@ export async function watcher(source: Source, destination: Destination, packages
 
   let afterPackageInstallation = false
   let queuedCopies: Array<PrivateCopyPathArgs> = []
+  const copyFile = createFileCopier()
 
   function _copyPath(args: PrivateCopyPathArgs) {
     const { oldPath, newPath, resolve, reject, retry = 0 } = args
 
-    fs.copy(oldPath, newPath, (err) => {
-      if (err) {
-        if (retry >= MAX_COPY_RETRIES) {
-          logger.error(err)
-          reject(err)
-          return
-        }
-        else {
-          setTimeout(_copyPath, 500 * 2 ** retry, { ...args, retry: retry + 1 })
-          return
-        }
-      }
-
+    copyFile(oldPath, newPath).then(() => {
       // TODO(feature): Handle case where copied file needs to be executable. Use fs.chmodSync(newPath, '0755') for that.
 
       numOfCopiedFiles += 1
       logger.log(`Copied \`${relative(source.path, oldPath)}\` to \`${newPath}\``)
 
       resolve()
+    }, (err: Error) => {
+      if (retry >= MAX_COPY_RETRIES) {
+        logger.error(err)
+        reject(err)
+      }
+      else {
+        setTimeout(_copyPath, 500 * 2 ** retry, { ...args, retry: retry + 1 })
+      }
     })
   }
 
@@ -214,7 +213,7 @@ export async function watcher(source: Source, destination: Destination, packages
   const waitFor = new Set()
   let anyPackageNotInstalled = false
 
-  const pkgPathMatchingEntries = Array.from(packageNamesToFilePath.entries())
+  const matchPackage = createPackageMatcher(packageNamesToFilePath)
 
   chokidar
     .watch(watchers, {
@@ -226,21 +225,12 @@ export async function watcher(source: Source, destination: Destination, packages
       if (!WATCH_EVENTS.includes(event))
         return
 
-      // Match name against package path
-      let packageName
-      let packagePath
+      const match = matchPackage(file)
 
-      for (const [_packageName, _packagePath] of pkgPathMatchingEntries) {
-        const relativePath = relative(_packagePath, file)
-        if (!relativePath.startsWith('..')) {
-          packageName = _packageName
-          packagePath = _packagePath
-          break
-        }
-      }
-
-      if (!packageName || !packagePath)
+      if (!match)
         return
+
+      const { packageName, packagePath } = match
 
       const relativePackageFile = relative(packagePath, file)
 

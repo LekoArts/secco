@@ -6,18 +6,20 @@ import { REGISTRY_URL } from '../verdaccio/verdaccio-config'
 const NpmRcConfigKey = `${REGISTRY_URL.replace(/https?:/g, '')}/:_authToken`
 
 interface CreateTempNpmRcArgs {
-  pathToPkg: string
+  packagePaths: Array<string>
   sourcePath: string
   authToken: string
 }
 
 /**
- * Publishing requires an auth token in .npmrc. Adds the token to the .npmrc file in the source package directory and in the source directory (creating them if needed). The returned cleanup function restores the original state.
+ * Publishing requires an auth token in .npmrc. Adds the token to the .npmrc file in each package directory and in the source directory (creating them if needed). The returned cleanup function restores the original state.
+ *
+ * Packages are published concurrently and share the source directory's .npmrc, so all files are written once, before any publish, and restored once, after all of them.
  */
-export function createTempNpmRc({ pathToPkg, sourcePath, authToken }: CreateTempNpmRcArgs) {
+export function createTempNpmRc({ packagePaths, sourcePath, authToken }: CreateTempNpmRcArgs) {
   const npmRcLine = `${NpmRcConfigKey}="${authToken}"`
   const npmRcPaths = new Set([
-    join(pathToPkg, '.npmrc'),
+    ...packagePaths.map(pathToPkg => join(pathToPkg, '.npmrc')),
     join(sourcePath, '.npmrc'),
   ])
   const originalContents: Map<string, string | null> = new Map()

@@ -1,18 +1,24 @@
 import type { Server } from 'node:http'
 import type { Destination, PackageNamesToFilePath, Source } from '../types'
 import { randomUUID } from 'node:crypto'
-import fs from 'fs-extra'
+import { availableParallelism } from 'node:os'
 import { customAlphabet } from 'nanoid/non-secure'
-import { runServer } from 'verdaccio'
 import { CLI_NAME } from '../constants'
+import { readPackageVersions } from '../utils/adjust-package-json'
+import { createTempNpmRc } from '../utils/create-temp-npm-rc'
 import { logger } from '../utils/logger'
+import { mapConcurrent } from '../utils/map-concurrent'
 import { intersection } from '../utils/underscore'
 import { registerCleanupTask } from './cleanup-tasks'
 import { installPackages } from './install-packages'
 import { publishPackage } from './publish-package'
+import { resetStorage } from './reset-storage'
 import { REGISTRY_URL, VERDACCIO_CONFIG } from './verdaccio-config'
 
 const nanoid = customAlphabet('0123456789abcdefghijklmnopqrstuvwxyz', 4)
+
+// Each publish is an `npm publish` child process that mostly waits on its own startup, so a few of them can run side by side
+const PUBLISH_CONCURRENCY = Math.min(8, availableParallelism())
 
 // Track Verdaccio server state
 let verdaccioServer: Server | null = null
@@ -38,8 +44,11 @@ async function startVerdaccio() {
   logger.log('[Verdaccio] Starting server...')
   logger.debug(`[Verdaccio] Port: ${VERDACCIO_CONFIG.port}`)
 
-  // Clear Verdaccio storage only on first start
-  fs.removeSync(VERDACCIO_CONFIG.storage as string)
+  // Reset Verdaccio storage only on first start
+  resetStorage(VERDACCIO_CONFIG.storage as string)
+
+  // Loaded on demand: importing Verdaccio takes ~300ms, which every other command would pay for
+  const { runServer } = await import('verdaccio')
 
   verdaccioStartupPromise = Promise.race([
     new Promise<Server>((resolve) => {
@@ -123,10 +132,10 @@ async function getAuthToken() {
 export type PublishPackageArgs = Omit<PublishPackagesAndInstallArgs, 'destination'> & {
   packageName: string
   versionPostfix: string
-  authToken: string
+  packageVersions: Map<string, string>
 }
 
-export type AdjustPackageJsonArgs = Omit<PublishPackageArgs, 'authToken'> & {
+export type AdjustPackageJsonArgs = PublishPackageArgs & {
   sourcePkgJsonPath: string
 }
 
@@ -143,19 +152,29 @@ export async function publishPackagesAndInstall({ packageNamesToFilePath, ignore
   const authToken = await getAuthToken()
 
   const versionPostfix = `${Date.now()}-${nanoid()}`
-  const newlyPublishedPackageVersions: Record<string, string> = {}
+  const packageVersions = readPackageVersions(packagesToPublish, packageNamesToFilePath)
+  const packagePaths = packagesToPublish.flatMap(packageName => packageNamesToFilePath.get(packageName) ?? [])
+  const revertCreateTempNpmRc = createTempNpmRc({ packagePaths, sourcePath: source.path, authToken })
 
-  for (const packageName of packagesToPublish) {
-    newlyPublishedPackageVersions[packageName] = await publishPackage({
+  let publishedVersions: Array<string>
+  try {
+    publishedVersions = await mapConcurrent(packagesToPublish, PUBLISH_CONCURRENCY, packageName => publishPackage({
       packageName,
       packagesToPublish,
       packageNamesToFilePath,
+      packageVersions,
       versionPostfix,
       ignorePackageJsonChanges,
       source,
-      authToken,
-    })
+    }))
   }
+  finally {
+    revertCreateTempNpmRc()
+  }
+
+  const newlyPublishedPackageVersions: Record<string, string> = Object.fromEntries(
+    packagesToPublish.map((packageName, index) => [packageName, publishedVersions[index]]),
+  )
 
   const packagesToInstall = intersection(packagesToPublish, destination.packages)
 

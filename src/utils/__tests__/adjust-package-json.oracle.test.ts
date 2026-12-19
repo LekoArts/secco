@@ -22,7 +22,7 @@ import { differs, oracleProperty, pass, violation } from '@tanstack/oracles'
  * Laws 2-4 are expected to fail on the current production code: `peerDependencies`
  * and `optionalDependencies` are never pinned or protocol-resolved.
  */
-import { adjustPackageJson } from '../adjust-package-json'
+import { adjustPackageJson, readPackageVersions } from '../adjust-package-json'
 import { logger } from '../logger'
 
 const CLI_NAME = 'secco'
@@ -279,13 +279,16 @@ async function drive(history: History, observe: (checkpoint: string, value: unkn
 
     let revert: (() => void) | undefined
     try {
+      const packagesToPublish = history.entry.kind.startsWith('sibling')
+        ? [PUBLISHED_SIBLING]
+        : []
+      // Production reads every version up front (publishPackagesAndInstall), then adjusts each package
       const result = adjustPackageJson({
         sourcePkgJsonPath: packageJsonPath,
         packageName: 'pkg-a',
         packageNamesToFilePath,
-        packagesToPublish: history.entry.kind.startsWith('sibling')
-          ? [PUBLISHED_SIBLING]
-          : [],
+        packagesToPublish,
+        packageVersions: readPackageVersions(packagesToPublish, packageNamesToFilePath),
         ignorePackageJsonChanges: (packageName, contents) => {
           ignoreCalls.push({
             packageName,
@@ -403,9 +406,9 @@ oracleProperty<History, Expected>({
   law: {
     statement: 'For every install-relevant field (dependencies, peerDependencies, optionalDependencies) and every package in packagesToPublish declared there, the written value is that package\'s on-disk version plus `-secco-<postfix>`. A declared package with no on-disk version, or one missing from packageNamesToFilePath, is left unchanged.',
     authority: 'src/utils/adjust-package-json.ts:14 ("to make sure they are installed"), approved law 2 on 2026-12-04',
-    limits: 'With Reading B, `devDependencies` are not pinned. The sibling version comes from the sibling package.json on disk.',
+    limits: 'With Reading B, `devDependencies` are not pinned. The sibling version comes from the sibling package.json on disk, read by `readPackageVersions` before any package.json is rewritten. That the snapshot is taken before concurrent rewrites is checked by the publish-batch oracle.',
   },
-  owns: ['src/utils/adjust-package-json.ts#adjustPackageJson'],
+  owns: ['src/utils/adjust-package-json.ts#adjustPackageJson', 'src/utils/adjust-package-json.ts#readPackageVersions'],
   histories: [
     ...every(PMS, INSTALL_FIELDS, [entries.sibling], { hasWorkspaces: false }),
     ...every(PMS, INSTALL_FIELDS, [entries.sibling], { hasWorkspaces: true }),

@@ -1,4 +1,4 @@
-import type { PackageJson } from '../types'
+import type { PackageJson, PackageNamesToFilePath } from '../types'
 import type { AdjustPackageJsonArgs } from '../verdaccio'
 import destr from 'destr'
 import fs from 'fs-extra'
@@ -20,7 +20,28 @@ import { getCatalogsFromWorkspaceManifest, readWorkspaceManifest } from './pnpm'
  */
 const INSTALL_DEPENDENCY_FIELDS = ['dependencies', 'peerDependencies', 'optionalDependencies'] as const
 
-export function adjustPackageJson({ sourcePkgJsonPath, packageName, packageNamesToFilePath, packagesToPublish, ignorePackageJsonChanges, versionPostfix, source }: AdjustPackageJsonArgs) {
+/**
+ * Read the current version of every package that is about to be published. Publishing rewrites the `version` in each package.json, so packages that are published at the same time must read their siblings' versions before any of them is rewritten.
+ */
+export function readPackageVersions(packagesToPublish: Array<string>, packageNamesToFilePath: PackageNamesToFilePath) {
+  const versions = new Map<string, string>()
+
+  for (const packageName of packagesToPublish) {
+    const srcPath = getSourcePackageJsonPath(packageName, packageNamesToFilePath)
+
+    if (!srcPath)
+      continue
+
+    const version = destr<PackageJson>(fs.readFileSync(srcPath, 'utf-8'))?.version
+
+    if (version)
+      versions.set(packageName, version)
+  }
+
+  return versions
+}
+
+export function adjustPackageJson({ sourcePkgJsonPath, packageName, packagesToPublish, packageVersions, ignorePackageJsonChanges, versionPostfix, source }: AdjustPackageJsonArgs) {
   // Check if package depends on any other package that will be published. Adjust version selector to point to "secco" version so that local registry is used for those dependencies.
 
   const sourcePkgJsonString = fs.readFileSync(sourcePkgJsonPath, 'utf-8')
@@ -30,12 +51,7 @@ export function adjustPackageJson({ sourcePkgJsonPath, packageName, packageNames
   sourcePkgJson.version = `${sourcePkgJson.version}-${CLI_NAME}-${versionPostfix}`
 
   packagesToPublish.forEach((pkgToPublish) => {
-    const srcPath = getSourcePackageJsonPath(pkgToPublish, packageNamesToFilePath)
-
-    if (!srcPath)
-      return
-
-    const currentVersion = destr<PackageJson>(fs.readFileSync(srcPath, 'utf-8'))?.version
+    const currentVersion = packageVersions.get(pkgToPublish)
 
     if (!currentVersion)
       return

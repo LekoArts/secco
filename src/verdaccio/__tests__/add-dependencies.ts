@@ -84,6 +84,7 @@ describe('getAddDependenciesCmd', () => {
         'package1',
         'package2',
         '--exact',
+        '--no-cache',
       ],
       { env: {} },
     ])
@@ -173,7 +174,7 @@ describe('getInstallCmd', () => {
     const pm = { name: 'bun' as const, command: 'bun' }
     const expectedCmd = [
       'bun',
-      ['install', registryUrlFlag],
+      ['install', registryUrlFlag, '--no-cache'],
       { env: {} },
     ]
     expect(getInstallCmd({ pm })).toEqual(expectedCmd)
