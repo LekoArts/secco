@@ -4,7 +4,7 @@ import type { ArgumentsCamelCase } from 'yargs'
 import type { CliArguments } from './types'
 import process from 'node:process'
 import yargs from 'yargs'
-import { hideBin } from 'yargs/helpers'
+import { hideBin, Parser } from 'yargs/helpers'
 import { initialize } from './commands/init'
 import { CLI_NAME, CONFIG_FILE_NAME } from './constants'
 import { main } from './main'
@@ -127,8 +127,11 @@ Learn more: https://secco.lekoarts.de`)
   .strictOptions()
   .recommendCommands()
   .fail((msg, err) => {
-    // Parsing stopped before main() could switch on JSON output, so the error still reaches --json callers as JSON
-    const isJson = input.includes('--json')
+    // Parsing stopped before main() could switch on JSON output, so the error still reaches --json callers as JSON.
+    // yargs' parser handles --json=true, --no-json, and anything after --
+    const isJson = Parser(input, {
+      boolean: ['json'],
+    }).json === true
     if (isJson)
       enableJsonOutput()
 

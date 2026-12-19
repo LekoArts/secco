@@ -41,12 +41,31 @@ describe('unknown options', () => {
       ['frobnicate', '--scan-once', '--json'],
       'Unknown command: frobnicate',
     ],
+    [
+      ['--scan-onc', '--json=true'],
+      'Unknown option: --scan-onc',
+    ],
   ])('should print the parsing error of %j as JSON', (args, message) => {
     const { exitCode, stdout } = SeccoCLI().setFixture('empty').invokeStreams(args)
 
     const result = JSON.parse(stdout) as JsonErrorResult
     expect(result.ok).toBe(false)
     expect(result.error.message).toContain(message)
+    expect(exitCode).toBe(1)
+  })
+
+  it.each([
+    [
+      ['--scan-onc', '--no-json'],
+    ],
+    [
+      ['--scan-onc', '--', '--json'],
+    ],
+  ])('should keep the plain error for %j', (args) => {
+    const { exitCode, stdout, stderr } = SeccoCLI().setFixture('empty').invokeStreams(args)
+
+    expect(stdout + stderr).toContain('Unknown option: --scan-onc')
+    expect(stdout).not.toContain('"ok"')
     expect(exitCode).toBe(1)
   })
 

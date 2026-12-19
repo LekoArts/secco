@@ -1,4 +1,5 @@
 import type { ConsolaReporter, LogObject } from 'consola'
+import { Buffer } from 'node:buffer'
 import { writeSync } from 'node:fs'
 import process from 'node:process'
 import { logger } from './logger'
@@ -82,8 +83,12 @@ export function enableJsonOutput() {
   logger.addReporter(errorCaptureReporter)
 
   process.once('exit', (code) => {
-    // A synchronous write so the line isn't lost when process.exit() follows right after a log
-    writeSync(1, `${JSON.stringify(buildJsonResult(code, successResult, lastErrorMessage))}\n`)
+    // A synchronous write so the line isn't lost when process.exit() follows right after a log.
+    // writeSync can write fewer bytes than asked (e.g. to a full pipe), so keep going until everything is out
+    const line = Buffer.from(`${JSON.stringify(buildJsonResult(code, successResult, lastErrorMessage))}\n`)
+    let written = 0
+    while (written < line.length)
+      written += writeSync(1, line, written)
   })
 }
 

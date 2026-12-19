@@ -50,7 +50,7 @@ Failure:
 | `-s`, `--scan-once` | Copy or publish once, then exit. Without it secco watches forever |
 | `--json` | Print the JSON result on stdout and logs on stderr. Requires `--scan-once` |
 | `-f`, `--force-verdaccio` | Always publish to the local Verdaccio registry instead of copying |
-| `--verbose` | Debug logs and package manager output (on stderr under `--json`) |
+| `--verbose` | Debug logs and package manager output (on stderr under `--json`, where an install from the public registry shows its output only if it fails) |
 | `-h`, `--help` | Show help |
 | `-v`, `--version` | Show the version |
 

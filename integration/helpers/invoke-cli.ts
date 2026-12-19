@@ -85,11 +85,14 @@ export function SeccoCLI() {
         input,
         timeout: CLI_TIMEOUT_MS,
         reject: false,
+        // Keep the final newline so tests can check the exact framing of the JSON line
+        stripFinalNewline: false,
       })
 
       return {
         exitCode: results.exitCode,
-        stdout: strip(results.stdout.toString()),
+        // Raw, so ANSI codes or extra lines on stdout make the JSON assertions fail
+        stdout: results.stdout.toString(),
         stderr: strip(results.stderr.toString()),
       }
     },
