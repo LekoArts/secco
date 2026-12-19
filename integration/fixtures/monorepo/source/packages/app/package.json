@@ -1,0 +1,9 @@
+{
+  "name": "@secco-fixtures/app",
+  "version": "3.0.0",
+  "main": "index.mjs",
+  "dependencies": {
+    "secco-fixture-core": "^1.0.0",
+    "secco-fixture-utils": "^2.0.0"
+  }
+}

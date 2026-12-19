@@ -29,6 +29,13 @@ vi.mock('../utils/get-dependant-packages')
 vi.mock('../utils/traverse-pkg-deps')
 vi.mock('../verdaccio')
 
+const { copyFileMock } = vi.hoisted(() => ({
+  copyFileMock: vi.fn<(oldPath: string, newPath: string) => Promise<void>>(),
+}))
+vi.mock('../utils/copy-file', () => ({
+  createFileCopier: () => copyFileMock,
+}))
+
 // Create mock for chokidar
 const mockChokidarInstance = {
   on: vi.fn().mockReturnThis(),
@@ -36,7 +43,7 @@ const mockChokidarInstance = {
 
 // Setup mocks
 vi.mocked(chokidar.watch).mockReturnValue(mockChokidarInstance as any)
-vi.mocked(fs.copy).mockImplementation((src: any, dest: any, callback: any) => callback())
+copyFileMock.mockImplementation(async () => {})
 vi.mocked(fs.existsSync).mockReturnValue(true)
 vi.mocked(deleteAsync).mockResolvedValue([])
 vi.mocked(installDependencies).mockResolvedValue({} as any)
@@ -192,7 +199,7 @@ describe('watcher', () => {
       await chokidarCallbacks.all('addDir', '/source/packages/package-a/dir')
 
       // These should not trigger any file operations
-      expect(fs.copy).not.toHaveBeenCalled()
+      expect(copyFileMock).not.toHaveBeenCalled()
     })
 
     it('should correctly match file to package name', async () => {
@@ -205,10 +212,9 @@ describe('watcher', () => {
       await chokidarCallbacks.all('change', '/source/packages/package-a/index.js')
 
       // Should copy the file
-      expect(fs.copy).toHaveBeenCalledWith(
+      expect(copyFileMock).toHaveBeenCalledWith(
         '/source/packages/package-a/index.js',
         'node_modules/package-a/index.js',
-        expect.any(Function),
       )
     })
 
@@ -219,7 +225,7 @@ describe('watcher', () => {
       await chokidarCallbacks.all('change', '/source/some-other-file.js')
 
       // Should not copy the file
-      expect(fs.copy).not.toHaveBeenCalled()
+      expect(copyFileMock).not.toHaveBeenCalled()
     })
 
     it('should respect package.json files field patterns', async () => {
@@ -236,19 +242,19 @@ describe('watcher', () => {
 
       // File in lib directory - should copy
       await chokidarCallbacks.all('change', '/source/packages/package-a/lib/index.js')
-      expect(fs.copy).toHaveBeenCalledTimes(1)
+      expect(copyFileMock).toHaveBeenCalledTimes(1)
 
       // JS file in root - should copy
       await chokidarCallbacks.all('change', '/source/packages/package-a/index.js')
-      expect(fs.copy).toHaveBeenCalledTimes(2)
+      expect(copyFileMock).toHaveBeenCalledTimes(2)
 
       // File in dist directory - should copy
       await chokidarCallbacks.all('change', '/source/packages/package-a/dist/index.js')
-      expect(fs.copy).toHaveBeenCalledTimes(3)
+      expect(copyFileMock).toHaveBeenCalledTimes(3)
 
       // File not matching pattern - should NOT copy
       await chokidarCallbacks.all('change', '/source/packages/package-a/src/other.ts')
-      expect(fs.copy).toHaveBeenCalledTimes(3)
+      expect(copyFileMock).toHaveBeenCalledTimes(3)
     })
 
     it('should handle dist/ pattern correctly', async () => {
@@ -265,7 +271,7 @@ describe('watcher', () => {
 
       await chokidarCallbacks.all('change', '/source/packages/package-a/dist/index.js')
 
-      expect(fs.copy).toHaveBeenCalledTimes(1)
+      expect(copyFileMock).toHaveBeenCalledTimes(1)
     })
 
     it('should always include package.json regardless of files field', async () => {
@@ -309,30 +315,26 @@ describe('watcher', () => {
         return mockChokidarInstance
       })
 
-      // Reset fs.copy mock to succeed by default
-      vi.mocked(fs.copy).mockImplementation((src: any, dest: any, callback: any) => callback())
+      // Reset the file copy mock to succeed by default
+      copyFileMock.mockImplementation(async () => {})
     })
 
     afterEach(() => {
       vi.clearAllTimers()
       vi.useRealTimers()
-      // Reset fs.copy to succeed to avoid lingering failures
-      vi.mocked(fs.copy).mockImplementation((src: any, dest: any, callback: any) => callback())
+      // Reset the file copy to succeed to avoid lingering failures
+      copyFileMock.mockImplementation(async () => {})
     })
 
     it('should retry file copy on failure with exponential backoff', async () => {
       const { logger } = await import('../utils/logger')
       let copyAttempts = 0
 
-      // Mock fs.copy to fail first 2 times, then succeed
-      vi.mocked(fs.copy).mockImplementation((src: any, dest: any, callback: any) => {
+      // Mock the file copy to fail first 2 times, then succeed
+      copyFileMock.mockImplementation(async () => {
         copyAttempts++
-        if (copyAttempts <= 2) {
-          callback(new Error('Copy failed'))
-        }
-        else {
-          callback()
-        }
+        if (copyAttempts <= 2)
+          throw new Error('Copy failed')
       })
 
       await watcher(mockSource, mockDestination, undefined, mockOptions)
@@ -368,22 +370,18 @@ describe('watcher', () => {
       const attemptsByFile = new Map<string, number>()
       const maxRetries = 3
 
-      // Mock fs.copy to fail exactly MAX_COPY_RETRIES times per file
-      vi.mocked(fs.copy).mockImplementation((src: any, dest: any, callback: any) => {
+      // Mock the file copy to fail exactly MAX_COPY_RETRIES times per file
+      copyFileMock.mockImplementation(async (src: string) => {
         const attempts = (attemptsByFile.get(src) || 0) + 1
         attemptsByFile.set(src, attempts)
 
         if (attempts <= maxRetries) {
           // Fail for the first 3 attempts
-          callback(new Error(`Copy failed attempt ${attempts}`))
+          throw new Error(`Copy failed attempt ${attempts}`)
         }
         else if (attempts === maxRetries + 1) {
           // Final attempt should also fail to trigger the error log
-          callback(new Error(`Copy failed final attempt`))
-        }
-        else {
-          // Any subsequent calls succeed (shouldn't happen)
-          callback()
+          throw new Error(`Copy failed final attempt`)
         }
       })
 
@@ -444,13 +442,13 @@ describe('watcher', () => {
       await chokidarCallbacks.all('change', '/source/packages/package-a/file2.js')
 
       // Files should NOT be copied yet
-      expect(fs.copy).not.toHaveBeenCalled()
+      expect(copyFileMock).not.toHaveBeenCalled()
 
       // Trigger ready event
       await chokidarCallbacks.ready()
 
       // Now files should be copied
-      expect(fs.copy).toHaveBeenCalledTimes(2)
+      expect(copyFileMock).toHaveBeenCalledTimes(2)
     })
 
     it('should clear stale JS files from node_modules', async () => {
@@ -534,8 +532,8 @@ describe('watcher', () => {
     })
 
     it('should exit if scanOnce is true after all copies complete', async () => {
-      // Reset fs.copy to succeed immediately
-      vi.mocked(fs.copy).mockImplementation((src: any, dest: any, callback: any) => callback())
+      // Reset the file copy to succeed immediately
+      copyFileMock.mockImplementation(async () => {})
 
       // Set scanOnce option
       const scanOnceOptions = { ...mockOptions, scanOnce: true }
@@ -616,10 +614,9 @@ describe('watcher', () => {
         vi.mocked(getPackageJson).mockReset().mockReturnValue(undefined)
         vi.mocked(fs.existsSync).mockReset().mockReturnValue(true)
         // file1 always fails, file2 succeeds
-        vi.mocked(fs.copy).mockImplementation((src: any, dest: any, callback: any) => {
-          callback(String(src).endsWith('file1.js')
-            ? new Error('Copy failed')
-            : undefined)
+        copyFileMock.mockImplementation(async (src: string) => {
+          if (src.endsWith('file1.js'))
+            throw new Error('Copy failed')
         })
 
         await watcher(mockSource, mockDestination, undefined, mockOptions)

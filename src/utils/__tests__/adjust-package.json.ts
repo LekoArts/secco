@@ -4,18 +4,11 @@ import fs from 'fs-extra'
 import { vi } from 'vitest'
 import { CLI_NAME } from '../../constants'
 import { registerCleanupTask } from '../../verdaccio/cleanup-tasks'
-import { adjustPackageJson } from '../adjust-package-json'
+import { adjustPackageJson, readPackageVersions } from '../adjust-package-json'
 
 vi.mock('fs-extra')
 vi.mock('destr')
 vi.mock('../../verdaccio/cleanup-tasks', { spy: true })
-vi.mock('../file', async () => {
-  const actual = await vi.importActual<typeof import('../file')>('../file')
-  return {
-    ...actual,
-    getSourcePackageJsonPath: vi.fn().mockReturnValue('/path/to/test-package/package.json'),
-  }
-})
 vi.mock('../pnpm', async () => {
   const actual = await vi.importActual<typeof import('../pnpm')>('../pnpm')
   return {
@@ -47,7 +40,8 @@ const source = {
 
 const sourcePkgJsonPath = '/path/to/source/package.json'
 const packageName = 'test-package'
-const packageNamesToFilePath = new Map(Object.entries({ 'test-package': '/path/to/test-package/package.json' }))
+const packageNamesToFilePath = new Map(Object.entries({ 'test-package': '/path/to/test-package' }))
+const packageVersions = new Map(Object.entries({ 'test-package': '1.0.0' }))
 const packagesToPublish = ['test-package']
 const versionPostfix = 'test'
 const sourcePkgJson = {
@@ -59,9 +53,7 @@ const sourcePkgJson = {
     'react-catalog-dep': 'catalog:react',
   },
 }
-const testPkgJson = { version: '1.0.0' }
 const sourcePkgJsonString = JSON.stringify(sourcePkgJson)
-const testPkgJsonString = JSON.stringify(testPkgJson)
 const tempSourcePkgJsonString = JSON.stringify({
   version: `1.0.0-${CLI_NAME}-${versionPostfix}`,
   dependencies: {
@@ -86,9 +78,8 @@ describe('adjustPackageJson', () => {
       'catalog-dep': 'catalog:',
       'react-catalog-dep': 'catalog:react',
     }
-    testPkgJson.version = '1.0.0'
-    vi.mocked(fs.readFileSync).mockReturnValueOnce(sourcePkgJsonString).mockReturnValueOnce(testPkgJsonString)
-    vi.mocked(destr).mockReturnValueOnce(sourcePkgJson).mockReturnValueOnce(testPkgJson)
+    vi.mocked(fs.readFileSync).mockReturnValueOnce(sourcePkgJsonString)
+    vi.mocked(destr).mockReturnValueOnce(sourcePkgJson)
     ignorePackageJsonChanges.mockReturnValue(revertIgnorePackageJsonChanges)
 
     result = adjustPackageJson({
@@ -96,6 +87,7 @@ describe('adjustPackageJson', () => {
       packageName,
       packageNamesToFilePath,
       packagesToPublish,
+      packageVersions,
       ignorePackageJsonChanges,
       versionPostfix,
       source,
@@ -119,10 +111,40 @@ describe('adjustPackageJson', () => {
     expect(result.newPackageVersion).toBe(`1.0.0-${CLI_NAME}-${versionPostfix}`)
     expect(registerCleanupTask).toHaveBeenCalled()
   })
+  it('should take the versions of published packages from packageVersions, not from their package.json on disk', () => {
+    // Only the package's own package.json is read. A sibling's package.json can already hold a temporary version while packages are published concurrently.
+    expect(fs.readFileSync).toHaveBeenCalledTimes(1)
+  })
   it('should revert changes on cleanup', () => {
     result.revertAdjustPackageJson()
 
     expect(fs.outputFileSync).toHaveBeenCalledWith(sourcePkgJsonPath, sourcePkgJsonString)
     expect(revertIgnorePackageJsonChanges).toHaveBeenCalled()
+  })
+})
+
+describe('readPackageVersions', () => {
+  afterEach(() => {
+    vi.resetAllMocks()
+  })
+
+  it('should read the version of every package that has a path', async () => {
+    const { default: actualDestr } = await vi.importActual<typeof import('destr')>('destr')
+    vi.mocked(destr).mockImplementation(actualDestr)
+    const files: Record<string, string> = {
+      '/a/package.json': '{"name":"a","version":"1.0.0"}',
+      '/b/package.json': '{"name":"b"}',
+    }
+    vi.mocked(fs.readFileSync).mockImplementation((path: unknown) => files[String(path)] as never)
+
+    const versions = readPackageVersions(['a', 'b', 'unknown'], new Map([
+      ['a', '/a'],
+      ['b', '/b'],
+    ]))
+
+    expect(versions).toEqual(new Map([
+      ['a', '1.0.0'],
+    ]))
+    expect(fs.readFileSync).toHaveBeenCalledTimes(2)
   })
 })

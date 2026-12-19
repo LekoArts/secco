@@ -1,0 +1,11 @@
+{
+  "name": "monorepo-destination",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@secco-fixtures/app": "^3.0.0",
+    "secco-fixture-core": "^1.0.0",
+    "secco-fixture-utils": "^2.0.0"
+  }
+}

@@ -3,8 +3,9 @@ import os from 'node:os'
 import { join } from 'pathe'
 import { CLI_NAME } from '../constants'
 
-const STORAGE = join(os.tmpdir(), 'verdaccio', 'storage')
+// One storage per port: two secco processes can only share a registry if they share a port, so they never reset each other's storage
 const PORT = Number.parseInt(process.env.SECCO_VERDACCIO_PORT || '') || 4873 // Default
+const STORAGE = join(os.tmpdir(), 'verdaccio', `storage-${PORT}`)
 
 // @ts-expect-error: Verdaccio's types are wrong
 export const VERDACCIO_CONFIG: VerdaccioConfig = {
@@ -24,6 +25,8 @@ export const VERDACCIO_CONFIG: VerdaccioConfig = {
   auth: {
     htpasswd: {
       file: join(STORAGE, 'htpasswd'),
+      // The default (bcrypt) blocks the server for ~250ms on every authenticated request, which serializes all publishes. The password is a random throwaway for a localhost-only registry, so a fast hash is fine.
+      algorithm: 'sha1',
     },
   },
   packages: {

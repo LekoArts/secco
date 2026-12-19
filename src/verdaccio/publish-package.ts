@@ -3,13 +3,12 @@ import path from 'node:path'
 import process from 'node:process'
 import { CLI_NAME } from '../constants'
 import { adjustPackageJson } from '../utils/adjust-package-json'
-import { createTempNpmRc } from '../utils/create-temp-npm-rc'
 import { getSourcePackageJsonPath } from '../utils/file'
 import { logger } from '../utils/logger'
 import { promisifiedSpawn } from '../utils/promisified-spawn'
 import { REGISTRY_URL } from './verdaccio-config'
 
-export async function publishPackage({ packageName, packagesToPublish, packageNamesToFilePath, versionPostfix, source, ignorePackageJsonChanges, authToken }: PublishPackageArgs) {
+export async function publishPackage({ packageName, packagesToPublish, packageNamesToFilePath, packageVersions, versionPostfix, source, ignorePackageJsonChanges }: PublishPackageArgs) {
   const sourcePkgJsonPath = getSourcePackageJsonPath(packageName, packageNamesToFilePath)
 
   if (!sourcePkgJsonPath) {
@@ -21,6 +20,7 @@ export async function publishPackage({ packageName, packagesToPublish, packageNa
     sourcePkgJsonPath,
     packageName,
     packageNamesToFilePath,
+    packageVersions,
     versionPostfix,
     packagesToPublish,
     ignorePackageJsonChanges,
@@ -28,7 +28,6 @@ export async function publishPackage({ packageName, packagesToPublish, packageNa
   })
 
   const pathToPkg = path.dirname(sourcePkgJsonPath)
-  const revertCreateTempNpmRc = createTempNpmRc({ pathToPkg, sourcePath: source.path, authToken })
 
   logger.log(`Publishing \`${packageName}@${newPackageVersion}\` to local registry...`)
 
@@ -53,7 +52,6 @@ export async function publishPackage({ packageName, packagesToPublish, packageNa
     }
   }
 
-  revertCreateTempNpmRc()
   revertAdjustPackageJson()
 
   return newPackageVersion
