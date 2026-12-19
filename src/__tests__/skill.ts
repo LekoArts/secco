@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { basename, dirname, join } from 'pathe'
 import { describe, expect, it } from 'vitest'
 
-const skillDir = join(dirname(new URL(import.meta.url).pathname), '../../skills/secco')
+const skillDir = join(dirname(fileURLToPath(import.meta.url)), '../../skills/secco')
 const skillMd = readFileSync(join(skillDir, 'SKILL.md'), 'utf8')
 const [, frontmatter = '', body = ''] = skillMd.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) ?? []
 const field = (key: string) => frontmatter.match(new RegExp(`^${key}: (.*)$`, 'm'))?.[1]?.trim() ?? ''

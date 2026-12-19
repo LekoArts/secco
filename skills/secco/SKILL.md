@@ -15,7 +15,7 @@ secco copies a local package (the **source**) into another project (the **destin
 - Let secco do the linking. Don't use `npm link`, symlinks, or copy files into `node_modules` by hand, and don't edit the lockfile.
 - Under `--json`, stdout holds exactly one JSON line; logs go to stderr. Keep stderr for diagnosis.
 
-If `secco` isn't installed, use `npx secco@latest` in place of `secco`. Unknown flags fail with a "Did you mean" hint, so fix the flag instead of retrying.
+`--json` needs a recent secco: check that `secco --help` lists it. If `secco` is missing or too old, use `npx -y secco@latest` in place of `secco`. Unknown flags fail with a "Did you mean" hint, so fix the flag instead of retrying.
 
 ## Setup checklist
 
@@ -46,7 +46,7 @@ The path must be absolute. `secco init` without `--yes` and `--source` fails in 
 2. Parse the one stdout line:
    - `{"ok":true,...}`: continue (run the destination's build, tests, or start script).
    - `{"ok":false,"error":{"message":...,"hint":...}}`: read `message` and `hint`, fix the cause, rerun.
-3. After editing the source again, rerun step 1. Repeat runs in copy mode usually take under a second.
+3. After editing the source again, rerun step 1. Repeat runs that only copy files usually take under a second.
 
 Common errors and fixes:
 
@@ -67,7 +67,7 @@ For the full result shapes, all flags, and environment variables, see [reference
 - `"copy"`: files were copied into `node_modules/<package>`. The destination's `package.json` stays as it is. If the package wasn't installed yet, secco first runs a normal install from the public registry.
 - `"verdaccio"`: secco published the source with a temporary version like `1.2.3-secco-<id>` and installed it. It switches to this on its own when the destination uses workspaces or the source's dependencies changed; `--force-verdaccio` forces it. It takes several seconds.
 
-After a Verdaccio run, the destination's `package.json` and lockfile point at the temporary `-secco-` version. Tell the user. These changes must not be committed: revert both files (e.g. `git checkout -- package.json <lockfile>`) and reinstall when done.
+After a Verdaccio run, the destination's `package.json` (in workspaces: every package that depends on the source) and lockfile point at the temporary `-secco-` version. Tell the user these changes must not be committed. When done, set only those dependency versions back to what they were (`git diff` shows them; keep any other edits) and reinstall so the lockfile follows.
 
 ## Cleanup
 

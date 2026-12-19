@@ -13,7 +13,7 @@
     "expected_behavior": [
       "Creates the secco config without prompts, using `secco init --source=<absolute path> --yes` or the SECCO_SOURCE_PATH environment variable",
       "Runs `secco --scan-once --json` inside the app (the destination), never bare `secco` or watch mode",
-      "Checks `ok` in the JSON result (or the exit code) before continuing",
+      "Checks `ok` in the JSON result before continuing (not only the exit code)",
       "Runs `npm start` afterwards and reports that the app uses the changed library"
     ]
   },

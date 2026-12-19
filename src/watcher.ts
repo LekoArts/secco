@@ -21,13 +21,14 @@ import { prepareGracefulExit } from './verdaccio/cleanup-tasks'
 
 let numOfCopiedFiles = 0
 const MAX_COPY_RETRIES = 3
+const NO_PACKAGES_MESSAGE = 'No packages to watch. Add the package names of your source to the \`package.json\` of your destination and try again.'
 export const WATCH_MODE_HINT = `Watching for changes. Stop with Ctrl+C or SIGTERM, or run "${CLI_NAME} --scan-once" to copy once and exit.`
 
-function quit() {
+function quit(code = 0) {
   prepareGracefulExit()
 
   logger.info(`Copied ${numOfCopiedFiles} files. Exiting...`)
-  process.exit(0)
+  process.exit(code)
 }
 
 interface CopyPathArgs {
@@ -165,6 +166,8 @@ export async function watcher(source: Source, destination: Destination, packages
   }
 
   if (forceVerdaccio) {
+    let failed = false
+
     try {
       logger.debug(`Running ${CLI_NAME} with --force-verdaccio flag. Packages to watch: ${allPackagesToWatch.join(', ')}`)
 
@@ -188,15 +191,25 @@ export async function watcher(source: Source, destination: Destination, packages
       }
     }
     catch (e) {
+      failed = true
       logger.error(e)
     }
 
-    if (scanOnce)
-      finishScanOnce('verdaccio')
+    if (scanOnce) {
+      // Under --json, only report success when something was actually published. The exit code stays as before.
+      if (failed || allPackagesToWatch.length === 0) {
+        if (!failed && isJson)
+          logger.error(NO_PACKAGES_MESSAGE)
+        quit()
+      }
+      else {
+        finishScanOnce('verdaccio')
+      }
+    }
   }
 
   if (allPackagesToWatch.length === 0) {
-    logger.error('No packages to watch. Add the package names of your source to the \`package.json\` of your destination and try again.')
+    logger.error(NO_PACKAGES_MESSAGE)
     return
   }
 
@@ -392,6 +405,9 @@ export async function watcher(source: Source, destination: Destination, packages
         .catch((err) => {
           // Log the error but don't crash - some files may have failed to copy
           logger.error('One or more file copies failed:', err)
+          // The open watcher would otherwise keep a --scan-once run alive forever
+          if (scanOnce)
+            quit(1)
         })
     })
 }

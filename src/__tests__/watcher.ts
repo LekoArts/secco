@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkDepsChanges } from '../utils/check-deps-changes'
 import { getPackageJson } from '../utils/file'
 import { getDependantPackages } from '../utils/get-dependant-packages'
+import { setJsonResult } from '../utils/json-output'
 import { logger } from '../utils/logger'
 import { traversePkgDeps } from '../utils/traverse-pkg-deps'
 import { publishPackagesAndInstall } from '../verdaccio'
@@ -28,6 +29,10 @@ vi.mock('../utils/file')
 vi.mock('../utils/get-dependant-packages')
 vi.mock('../utils/traverse-pkg-deps')
 vi.mock('../verdaccio')
+vi.mock('../utils/json-output', async importOriginal => ({
+  ...await importOriginal<typeof import('../utils/json-output')>(),
+  setJsonResult: vi.fn(),
+}))
 
 const { copyFileMock } = vi.hoisted(() => ({
   copyFileMock: vi.fn<(oldPath: string, newPath: string) => Promise<void>>(),
@@ -208,6 +213,42 @@ describe('watcher', () => {
 
       // Process.exit should have been called
       expect(process.exit).toHaveBeenCalledWith(0)
+      expect(setJsonResult).toHaveBeenCalledWith(expect.objectContaining({
+        ok: true,
+        mode: 'verdaccio',
+        packages: ['package-a'],
+      }))
+    })
+
+    it('should not record a success result when publishing fails', async () => {
+      vi.mocked(publishPackagesAndInstall).mockRejectedValueOnce(new Error('Registry timeout'))
+
+      await watcher(mockSource, mockDestination, undefined, {
+        ...mockOptions,
+        forceVerdaccio: true,
+        scanOnce: true,
+      })
+
+      expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ message: 'Registry timeout' }))
+      expect(process.exit).toHaveBeenCalledWith(0)
+      expect(setJsonResult).not.toHaveBeenCalled()
+    })
+
+    it('should not record a success result when there is nothing to publish', async () => {
+      vi.mocked(traversePkgDeps).mockReturnValueOnce({
+        seenPackages: [],
+        depTree: {},
+      })
+
+      await watcher(mockSource, mockDestination, undefined, {
+        ...mockOptions,
+        forceVerdaccio: true,
+        scanOnce: true,
+      })
+
+      expect(installDependencies).toHaveBeenCalled()
+      expect(process.exit).toHaveBeenCalledWith(0)
+      expect(setJsonResult).not.toHaveBeenCalled()
     })
   })
 
@@ -672,6 +713,35 @@ describe('watcher', () => {
         expect(logger.error).toHaveBeenCalledWith('One or more file copies failed:', expect.any(Error))
       }
       finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('should exit with code 1 instead of hanging when a copy fails during --scan-once', async () => {
+      vi.useFakeTimers()
+
+      try {
+        vi.mocked(getPackageJson).mockReset().mockReturnValue(undefined)
+        vi.mocked(fs.existsSync).mockReset().mockReturnValue(true)
+        copyFileMock.mockRejectedValue(new Error('EACCES'))
+
+        await watcher(mockSource, mockDestination, undefined, { ...mockOptions, scanOnce: true })
+
+        const chokidarCallbacks: Record<string, Function> = {}
+        mockChokidarInstance.on.mock.calls.forEach(([event, callback]) => {
+          chokidarCallbacks[event] = callback
+        })
+
+        await chokidarCallbacks.all('change', '/source/packages/package-a/file1.js')
+        await chokidarCallbacks.ready()
+        await vi.runAllTimersAsync()
+
+        expect(process.exit).toHaveBeenCalledWith(1)
+        expect(process.exit).not.toHaveBeenCalledWith(0)
+        expect(setJsonResult).not.toHaveBeenCalled()
+      }
+      finally {
+        copyFileMock.mockImplementation(async () => {})
         vi.useRealTimers()
       }
     })

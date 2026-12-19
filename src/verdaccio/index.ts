@@ -1,11 +1,12 @@
 import type { Server } from 'node:http'
 import type { Destination, PackageNamesToFilePath, Source } from '../types'
 import { randomUUID } from 'node:crypto'
-import { availableParallelism } from 'node:os'
+import { availableParallelism, devNull } from 'node:os'
 import { customAlphabet } from 'nanoid/non-secure'
 import { CLI_NAME } from '../constants'
 import { readPackageVersions } from '../utils/adjust-package-json'
 import { createTempNpmRc } from '../utils/create-temp-npm-rc'
+import { isJsonOutput } from '../utils/json-output'
 import { logger } from '../utils/logger'
 import { mapConcurrent } from '../utils/map-concurrent'
 import { intersection } from '../utils/underscore'
@@ -52,7 +53,14 @@ async function startVerdaccio() {
 
   verdaccioStartupPromise = Promise.race([
     new Promise<Server>((resolve) => {
-      runServer(VERDACCIO_CONFIG).then((app: Server) => {
+      // Verdaccio's logger can only write to stdout or a file, and under --json stdout is reserved for the result
+      const config: typeof VERDACCIO_CONFIG = isJsonOutput()
+        ? {
+            ...VERDACCIO_CONFIG,
+            log: { ...VERDACCIO_CONFIG.log, type: 'file', path: devNull },
+          }
+        : VERDACCIO_CONFIG
+      runServer(config).then((app: Server) => {
         app.listen(VERDACCIO_CONFIG.port, () => {
           logger.log('[Verdaccio] Started successfully!')
           verdaccioServer = app

@@ -1,3 +1,6 @@
+import type { JsonErrorResult } from '../../../src/utils/json-output'
+import { join } from 'node:path'
+import { createTempDir, fileExists } from '../../helpers/files'
 import { SeccoCLI } from '../../helpers/invoke-cli'
 
 describe('unknown options', () => {
@@ -23,6 +26,45 @@ describe('unknown options', () => {
 
     logs.should.contain('Did you mean --source?')
     expect(exitCode).toBe(1)
+  })
+
+  it.each([
+    [
+      ['--scan-onc', '--json'],
+      'Unknown option: --scan-onc',
+    ],
+    [
+      ['--scan-once', '--json', '--bogus'],
+      'Unknown option: --bogus',
+    ],
+  ])('should print the parsing error of %j as JSON', (args, message) => {
+    const { exitCode, stdout } = SeccoCLI().setFixture('empty').invokeStreams(args)
+
+    const result = JSON.parse(stdout) as JsonErrorResult
+    expect(result.ok).toBe(false)
+    expect(result.error.message).toContain(message)
+    expect(exitCode).toBe(1)
+  })
+
+  it('should reject --json on the init command', async () => {
+    // A temp dir, so a regression that writes .seccorc can't leak into the shared fixtures
+    const [testDir, cleanup] = await createTempDir('init-json')
+
+    try {
+      const [exitCode, logs] = SeccoCLI().setCwd(testDir).invoke([
+        'init',
+        '--source=/tmp',
+        '--yes',
+        '--json',
+      ])
+
+      logs.should.contain('The --json flag isn\'t supported by `secco init`.')
+      expect(exitCode).toBe(1)
+      expect(await fileExists(join(testDir, '.seccorc'))).toBe(false)
+    }
+    finally {
+      await cleanup()
+    }
   })
 
   it.each([

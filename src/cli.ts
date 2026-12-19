@@ -8,6 +8,7 @@ import { hideBin } from 'yargs/helpers'
 import { initialize } from './commands/init'
 import { CLI_NAME, CONFIG_FILE_NAME } from './constants'
 import { main } from './main'
+import { enableJsonOutput } from './utils/json-output'
 import { logger } from './utils/logger'
 import { getUnknownArguments, suggestOption } from './utils/suggest-option'
 
@@ -72,7 +73,13 @@ See the available commands:
         description: 'Skip confirmation prompts (required in non-interactive mode)',
       },
     }),
-    initialize,
+    (argv) => {
+      if (argv.json) {
+        logger.fatal(`The --json flag isn't supported by \`${CLI_NAME} init\`.`)
+        process.exit(1)
+      }
+      return initialize(argv)
+    },
   )
   .option('scan-once', {
     alias: 's',
@@ -118,9 +125,17 @@ Learn more: https://secco.lekoarts.de`)
   .strictOptions()
   .recommendCommands()
   .fail((msg, err) => {
+    // Parsing stopped before main() could switch on JSON output, so the error still reaches --json callers as JSON
+    const isJson = input.includes('--json')
+    if (isJson)
+      enableJsonOutput()
+
     // Errors thrown by command handlers keep yargs' default output
     if (err) {
-      console.error(msg)
+      if (isJson)
+        logger.fatal(err.message)
+      else
+        console.error(msg)
       process.exit(1)
     }
     const unknownArguments = getUnknownArguments(msg)
