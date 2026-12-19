@@ -1,5 +1,15 @@
 # secco
 
+## 4.0.2
+
+### Patch Changes
+
+- Show the underlying validation errors when a `.seccorc` file is invalid, instead of printing an empty error list for unknown keys or non-object documents. ([`9a1ddbe`](https://github.com/LekoArts/secco/commit/9a1ddbe8874128d86d3f07a35222f98146915658))
+
+- Resolve `workspace:` and `catalog:` specifiers and pin published siblings in `peerDependencies` and `optionalDependencies`, not only `dependencies`, so packages published from a monorepo install in the destination project. ([`4fa124d`](https://github.com/LekoArts/secco/commit/4fa124d8cec54a6246bd53173591182b645c56b5))
+
+- Remove nested packages that can't be read from the list of watched packages, so secco no longer keeps trying to copy or publish packages that don't exist. ([`2ad11a1`](https://github.com/LekoArts/secco/commit/2ad11a1225106456ed1a1a0c51f0db484c90391d))
+
 ## 4.0.1
 
 ### Patch Changes

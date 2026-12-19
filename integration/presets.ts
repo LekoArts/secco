@@ -21,8 +21,14 @@ const pnpmWorkspaces = applicationConfig()
   .setTemplate(fixtures['pnpm-workspaces'])
   .setPackageManager(constants.INTEGRATION_PM_NAME, constants.INTEGRATION_PM_VERSION)
 
+const monorepo = applicationConfig()
+  .setName('monorepo')
+  .setTemplate(fixtures.monorepo)
+  .setPackageManager(constants.INTEGRATION_PM_NAME, constants.INTEGRATION_PM_VERSION)
+
 export const presets = {
   kitchenSink,
   kitchenSinkWorkspaces,
   pnpmWorkspaces,
+  monorepo,
 } as const

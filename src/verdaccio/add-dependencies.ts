@@ -24,6 +24,13 @@ const addMap: Partial<Record<PackageManagerName, 'install' | 'add'>> = {
   deno: 'add',
 }
 
+// Bun caches registry manifests for a few minutes, so it wouldn't see the versions secco just published. This only skips the manifest cache, package tarballs are still cached.
+function noManifestCacheFlag(pm: PackageManager) {
+  return pm.name === 'bun'
+    ? '--no-cache'
+    : null
+}
+
 const exactMap: Partial<Record<PackageManagerName, '--save-exact' | '--exact'>> = {
   npm: '--save-exact',
   pnpm: '--save-exact',
@@ -50,6 +57,7 @@ export function getAddDependenciesCmd({ packages, pm, externalRegistry = false, 
       pm.name === 'npm'
         ? '--legacy-peer-deps'
         : null,
+      noManifestCacheFlag(pm),
     ].filter(Boolean),
     { env },
   ]
@@ -69,6 +77,7 @@ export function getInstallCmd({ pm, externalRegistry = false, env = {} }: GetIns
       !externalRegistry
         ? `--registry=${REGISTRY_URL}`
         : null,
+      noManifestCacheFlag(pm),
     ].filter(Boolean),
     { env },
   ]

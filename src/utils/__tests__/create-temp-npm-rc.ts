@@ -18,7 +18,11 @@ describe('createTempNpmRc', () => {
   it('should create .npmrc files if they do not exist and remove them on cleanup', () => {
     (fs.existsSync as unknown as Mock).mockReturnValue(false)
 
-    const cleanup = createTempNpmRc({ pathToPkg, sourcePath, authToken })
+    const cleanup = createTempNpmRc({
+      packagePaths: [pathToPkg],
+      sourcePath,
+      authToken,
+    })
 
     expect(fs.outputFileSync).toHaveBeenCalledTimes(2)
     expect(fs.outputFileSync).toHaveBeenCalledWith('/path/to/pkg/.npmrc', tokenLine)
@@ -38,7 +42,11 @@ describe('createTempNpmRc', () => {
     (fs.existsSync as unknown as Mock).mockReturnValue(true);
     (fs.readFileSync as unknown as Mock).mockImplementation((p: string) => originals[p])
 
-    const cleanup = createTempNpmRc({ pathToPkg, sourcePath, authToken })
+    const cleanup = createTempNpmRc({
+      packagePaths: [pathToPkg],
+      sourcePath,
+      authToken,
+    })
 
     expect(fs.outputFileSync).toHaveBeenCalledWith('/path/to/pkg/.npmrc', `save-exact=true\n${tokenLine}\n`)
     expect(fs.outputFileSync).toHaveBeenCalledWith('/path/to/source/.npmrc', `auto-install-peers=false\n${tokenLine}\n`)
@@ -59,7 +67,11 @@ describe('createTempNpmRc', () => {
         throw new Error('EACCES')
       })
 
-    expect(() => createTempNpmRc({ pathToPkg, sourcePath, authToken })).toThrow('EACCES')
+    expect(() => createTempNpmRc({
+      packagePaths: [pathToPkg],
+      sourcePath,
+      authToken,
+    })).toThrow('EACCES')
 
     // Process exit runs registered cleanup tasks
     prepareGracefulExit()
@@ -70,10 +82,38 @@ describe('createTempNpmRc', () => {
   it('should only touch the .npmrc once when the package is the source root', () => {
     (fs.existsSync as unknown as Mock).mockReturnValue(false)
 
-    const cleanup = createTempNpmRc({ pathToPkg: sourcePath, sourcePath, authToken })
+    const cleanup = createTempNpmRc({
+      packagePaths: [sourcePath],
+      sourcePath,
+      authToken,
+    })
     cleanup()
 
     expect(fs.outputFileSync).toHaveBeenCalledTimes(1)
     expect(fs.removeSync).toHaveBeenCalledTimes(1)
+  })
+
+  it('should write every .npmrc once for a batch of packages and restore all of them with one cleanup', () => {
+    (fs.existsSync as unknown as Mock).mockReturnValue(false)
+
+    const cleanup = createTempNpmRc({
+      packagePaths: ['/path/to/a', '/path/to/b', '/path/to/a'],
+      sourcePath,
+      authToken,
+    })
+
+    expect(vi.mocked(fs.outputFileSync).mock.calls.map(([p]) => p)).toEqual([
+      '/path/to/a/.npmrc',
+      '/path/to/b/.npmrc',
+      '/path/to/source/.npmrc',
+    ])
+
+    cleanup()
+
+    expect(vi.mocked(fs.removeSync).mock.calls.map(([p]) => p)).toEqual([
+      '/path/to/a/.npmrc',
+      '/path/to/b/.npmrc',
+      '/path/to/source/.npmrc',
+    ])
   })
 })

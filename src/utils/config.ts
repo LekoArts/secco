@@ -33,25 +33,37 @@ export function isEmpty(input: unknown) {
 }
 
 function logErrors(input: FlatErrors<typeof ConfigSchema>) {
-  let listOfErrors: Array<string | null> = []
+  // `flatten` groups issues into root errors (e.g. non-object input) and keyed
+  // errors (nested and `other`), so render all of them.
+  const listOfErrors: Array<string> = []
 
-  if (input.nested?.['source.path']) {
-    listOfErrors = Object.entries(input.nested).map(([key, value]) => {
-      if (value) {
-        return `- ${key}
-${value
+  if (input.root) {
+    listOfErrors.push(
+      ...input.root
+        .filter(Boolean)
+        .map(message => `- ${message}`),
+    )
+  }
+
+  const keyedErrors = {
+    ...input.nested,
+    ...input.other,
+  }
+
+  Object.entries(keyedErrors).forEach(([key, value]) => {
+    const messages = value as Array<string> | undefined
+    if (messages) {
+      listOfErrors.push(`- ${key}
+${messages
   .filter(Boolean)
   .map(t => `  - ${t}`)
-  .join('\n')}`
-      }
-
-      return null
-    })
-  }
+  .join('\n')}`)
+    }
+  })
 
   logger.fatal(`Errors parsing your \`${CONFIG_FILE_NAME}\` file in ${configOptions.dir}
 
-${listOfErrors.filter(Boolean).join('\n')}
+${listOfErrors.join('\n')}
 
 Make sure that your \`${CONFIG_FILE_NAME}\` file only contains valid key/value pairs.`)
 
