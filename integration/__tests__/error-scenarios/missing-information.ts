@@ -32,9 +32,8 @@ describe('missing information', () => {
     const { exitCode, stdout, stderr } = SeccoCLI().setFixture('empty').invokeStreams(['--scan-once', '--json'])
 
     expect(exitCode).toBe(1)
-    const lines = stdout.trim().split('\n')
-    expect(lines).toHaveLength(1)
-    const result = JSON.parse(lines[0]) as JsonErrorResult
+    expect(stdout).toMatch(/^[^\n]+\n$/)
+    const result = JSON.parse(stdout) as JsonErrorResult
     expect(result.ok).toBe(false)
     expect(result.error.message).toContain('No `.seccorc` file found in')
     expect(result.error.hint).toContain('Please run `secco init`')

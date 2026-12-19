@@ -357,43 +357,51 @@ export async function watcher(source: Source, destination: Destination, packages
       allCopies = allCopies.concat(localCopies)
     })
     .on('ready', async () => {
-    // Wait for all async work to finish before attempting to publish & install
-      await Promise.all(Array.from(waitFor))
+      try {
+        // Wait for all async work to finish before attempting to publish & install
+        await Promise.all(Array.from(waitFor))
 
-      if (isInitialScan) {
-        isInitialScan = false
+        if (isInitialScan) {
+          isInitialScan = false
 
-        logger.debug(`Initial scan complete.`)
+          logger.debug(`Initial scan complete.`)
 
-        if (packagesToPublish.size > 0) {
-          isPublishing = true
+          if (packagesToPublish.size > 0) {
+            isPublishing = true
 
-          logger.debug(`Trying to publish: ${Array.from(packagesToPublish).join(', ')}`)
+            logger.debug(`Trying to publish: ${Array.from(packagesToPublish).join(', ')}`)
 
-          await publishPackagesAndInstall({
-            packagesToPublish: Array.from(packagesToPublish),
-            packageNamesToFilePath,
-            ignorePackageJsonChanges,
-            source,
-            destination,
-          })
+            await publishPackagesAndInstall({
+              packagesToPublish: Array.from(packagesToPublish),
+              packageNamesToFilePath,
+              ignorePackageJsonChanges,
+              source,
+              destination,
+            })
 
-          packagesToPublish.clear()
-          isPublishing = false
-          usedVerdaccio = true
+            packagesToPublish.clear()
+            isPublishing = false
+            usedVerdaccio = true
+          }
+          else if (anyPackageNotInstalled) {
+            // Use package manager inside destination repository to install dependencies
+            logger.log('Installing dependencies from public npm registry...')
+            await installDependencies({
+              cwd: process.cwd(),
+              silent: silentInstall,
+            })
+            logger.success('Installation complete')
+          }
+
+          await clearStaleJsFileFromNodeModules()
+          runQueuedCopies()
         }
-        else if (anyPackageNotInstalled) {
-          // Use package manager inside destination repository to install dependencies
-          logger.log('Installing dependencies from public npm registry...')
-          await installDependencies({
-            cwd: process.cwd(),
-            silent: silentInstall,
-          })
-          logger.success('Installation complete')
-        }
-
-        await clearStaleJsFileFromNodeModules()
-        runQueuedCopies()
+      }
+      catch (e) {
+        // Nothing awaits this callback, so the error would otherwise be an unhandled rejection: a raw stack trace, and a --json result without the message
+        logger.error(e)
+        quit(1)
+        return
       }
 
       // All files watched, quit once all files are copied and scanOnce is true

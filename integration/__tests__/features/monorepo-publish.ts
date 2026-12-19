@@ -106,9 +106,8 @@ describe('monorepo publishing', () => {
     const { exitCode, stdout, stderr } = app.cliStreams(['--scan-once', '--force-verdaccio', '--json'], { verbose: true })
 
     expect(exitCode).toBe(0)
-    const lines = stdout.trim().split('\n')
-    expect(lines).toHaveLength(1)
-    const result = JSON.parse(lines[0]) as JsonSuccessResult
+    expect(stdout).toMatch(/^[^\n]+\n$/)
+    const result = JSON.parse(stdout) as JsonSuccessResult
     expect(result).toMatchObject({ ok: true, mode: 'verdaccio', copiedFiles: 0 })
     expect([...result.packages].sort()).toEqual(Object.keys(PACKAGES).sort())
     expect(stderr).toContain('[success] Installation finished successfully!')

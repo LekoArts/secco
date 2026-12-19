@@ -312,6 +312,22 @@ describe('watcher', () => {
       )
     })
 
+    it('should log the error and exit 1 when the initial scan work fails', async () => {
+      vi.mocked(deleteAsync).mockRejectedValueOnce(new Error('EACCES: permission denied'))
+
+      await watcher(mockSource, mockDestination, undefined, { ...mockOptions, scanOnce: true })
+      // A file seen during the initial scan makes the ready callback clear stale files for its package
+      await chokidarCallbacks.all('add', '/source/packages/package-a/index.js')
+      await expect(chokidarCallbacks.ready()).resolves.toBeUndefined()
+
+      // Logged before exiting, so the --json error carries the message
+      const errorCall = vi.mocked(logger.error).mock.calls.findIndex(([err]) => err instanceof Error && err.message.includes('EACCES'))
+      expect(errorCall).toBeGreaterThanOrEqual(0)
+      expect(vi.mocked(logger.error).mock.invocationCallOrder[errorCall]).toBeLessThan(vi.mocked(process.exit).mock.invocationCallOrder[0])
+      expect(process.exit).toHaveBeenCalledWith(1)
+      expect(setJsonResult).not.toHaveBeenCalled()
+    })
+
     it('should skip files not matching any package', async () => {
       await watcher(mockSource, mockDestination, undefined, mockOptions)
 

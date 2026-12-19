@@ -1,5 +1,6 @@
+import { Buffer } from 'node:buffer'
 import process from 'node:process'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildJsonResult } from '../json-output'
 
 const { writeSyncMock } = vi.hoisted(() => ({
@@ -52,6 +53,17 @@ describe('buildJsonResult', () => {
 })
 
 describe('enableJsonOutput', () => {
+  let written = ''
+
+  beforeEach(() => {
+    written = ''
+    // Accepts everything it's given, like a pipe with room to spare
+    writeSyncMock.mockImplementation((_fd: number, buffer: Buffer, offset = 0) => {
+      written += buffer.subarray(offset).toString()
+      return buffer.length - offset
+    })
+  })
+
   afterEach(() => {
     vi.restoreAllMocks()
     writeSyncMock.mockReset()
@@ -82,7 +94,8 @@ describe('enableJsonOutput', () => {
     const onExit = onceSpy.mock.calls[0][1] as (code: number) => void
     onExit(0)
 
-    expect(writeSyncMock).toHaveBeenCalledWith(1, '{"ok":true,"mode":"copy","packages":["a"],"copiedFiles":1}\n')
+    expect(writeSyncMock).toHaveBeenCalledWith(1, expect.any(Buffer), 0)
+    expect(written).toBe('{"ok":true,"mode":"copy","packages":["a"],"copiedFiles":1}\n')
   })
 
   it('should use the last error log for the JSON error', async () => {
@@ -97,6 +110,24 @@ describe('enableJsonOutput', () => {
     const onExit = onceSpy.mock.calls[0][1] as (code: number) => void
     onExit(1)
 
-    expect(writeSyncMock).toHaveBeenCalledWith(1, '{"ok":false,"error":{"message":"Failed to publish E401"}}\n')
+    expect(written).toBe('{"ok":false,"error":{"message":"Failed to publish E401"}}\n')
+  })
+
+  it('should keep writing until the whole line is out when writeSync writes only part of it', async () => {
+    const onceSpy = vi.spyOn(process, 'once').mockImplementation(() => process)
+    const { enableJsonOutput } = await import('../json-output')
+    // A full pipe: only 5 bytes per call
+    writeSyncMock.mockImplementation((_fd: number, buffer: Buffer, offset = 0) => {
+      const chunk = buffer.subarray(offset, offset + 5)
+      written += chunk.toString()
+      return chunk.length
+    })
+
+    enableJsonOutput()
+    const onExit = onceSpy.mock.calls[0][1] as (code: number) => void
+    onExit(3)
+
+    expect(written).toBe('{"ok":false,"error":{"message":"secco exited with code 3"}}\n')
+    expect(writeSyncMock.mock.calls.length).toBeGreaterThan(1)
   })
 })

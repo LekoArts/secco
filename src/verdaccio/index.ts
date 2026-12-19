@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import type { Destination, PackageNamesToFilePath, Source } from '../types'
 import { randomUUID } from 'node:crypto'
-import { availableParallelism, devNull } from 'node:os'
+import { availableParallelism } from 'node:os'
 import { customAlphabet } from 'nanoid/non-secure'
 import { CLI_NAME } from '../constants'
 import { readPackageVersions } from '../utils/adjust-package-json'
@@ -53,11 +53,12 @@ async function startVerdaccio() {
 
   verdaccioStartupPromise = Promise.race([
     new Promise<Server>((resolve) => {
-      // Verdaccio's logger can only write to stdout or a file, and under --json stdout is reserved for the result
+      // Under --json stdout is reserved for the result. Verdaccio's "file" logger hands its path to sonic-boom, which also accepts a file descriptor, so fd 2 sends its logs to stderr
       const config: typeof VERDACCIO_CONFIG = isJsonOutput()
         ? {
             ...VERDACCIO_CONFIG,
-            log: { ...VERDACCIO_CONFIG.log, type: 'file', path: devNull },
+            // Verdaccio types the path as a string, but its logger also accepts a file descriptor
+            log: { ...VERDACCIO_CONFIG.log, type: 'file', path: 2 as unknown as string },
           }
         : VERDACCIO_CONFIG
       runServer(config).then((app: Server) => {
