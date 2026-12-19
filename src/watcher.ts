@@ -10,6 +10,7 @@ import { checkDepsChanges } from './utils/check-deps-changes'
 import { createFileCopier } from './utils/copy-file'
 import { getPackageJson } from './utils/file'
 import { getDependantPackages } from './utils/get-dependant-packages'
+import { isJsonOutput, setJsonResult } from './utils/json-output'
 import { logger } from './utils/logger'
 import { createPackageMatcher } from './utils/package-matcher'
 import { setDefaultSpawnStdio } from './utils/promisified-spawn'
@@ -47,7 +48,12 @@ export async function watcher(source: Source, destination: Destination, packages
   const { verbose: isVerbose, scanOnce } = options
   let { forceVerdaccio } = options
 
-  setDefaultSpawnStdio(isVerbose ? 'inherit' : 'ignore')
+  const isJson = isJsonOutput()
+  // Under --json, stdout is reserved for the result, so verbose child output goes to stderr instead
+  setDefaultSpawnStdio(isVerbose
+    ? (isJson ? 'inherit-to-stderr' : 'inherit')
+    : 'ignore')
+  const silentInstall = !isVerbose || isJson
 
   // Current logic of copying files from source to destination doesn't work with workspaces (inside destination), so force verdaccio usage for now.
   // TODO: Implement file copying logic for workspaces in destination
@@ -148,6 +154,16 @@ export async function watcher(source: Source, destination: Destination, packages
     }
   }
 
+  function finishScanOnce(mode: 'copy' | 'verdaccio') {
+    setJsonResult({
+      ok: true,
+      mode,
+      packages: allPackagesToWatch,
+      copiedFiles: numOfCopiedFiles,
+    })
+    quit()
+  }
+
   if (forceVerdaccio) {
     try {
       logger.debug(`Running ${CLI_NAME} with --force-verdaccio flag. Packages to watch: ${allPackagesToWatch.join(', ')}`)
@@ -166,7 +182,7 @@ export async function watcher(source: Source, destination: Destination, packages
         logger.log('Installing dependencies from public npm registry...')
         await installDependencies({
           cwd: process.cwd(),
-          silent: !isVerbose,
+          silent: silentInstall,
         })
         logger.success('Installation complete')
       }
@@ -176,7 +192,7 @@ export async function watcher(source: Source, destination: Destination, packages
     }
 
     if (scanOnce)
-      quit()
+      finishScanOnce('verdaccio')
   }
 
   if (allPackagesToWatch.length === 0) {
@@ -213,6 +229,7 @@ export async function watcher(source: Source, destination: Destination, packages
   let isPublishing = false
   const waitFor = new Set()
   let anyPackageNotInstalled = false
+  let usedVerdaccio = false
 
   const matchPackage = createPackageMatcher(packageNamesToFilePath)
 
@@ -350,13 +367,14 @@ export async function watcher(source: Source, destination: Destination, packages
 
           packagesToPublish.clear()
           isPublishing = false
+          usedVerdaccio = true
         }
         else if (anyPackageNotInstalled) {
           // Use package manager inside destination repository to install dependencies
           logger.log('Installing dependencies from public npm registry...')
           await installDependencies({
             cwd: process.cwd(),
-            silent: !isVerbose,
+            silent: silentInstall,
           })
           logger.success('Installation complete')
         }
@@ -369,7 +387,7 @@ export async function watcher(source: Source, destination: Destination, packages
       Promise.all(allCopies)
         .then(() => {
           if (scanOnce)
-            quit()
+            finishScanOnce(usedVerdaccio ? 'verdaccio' : 'copy')
         })
         .catch((err) => {
           // Log the error but don't crash - some files may have failed to copy

@@ -1,4 +1,4 @@
-import type { InvokeResult } from '../helpers/invoke-cli'
+import type { InvokeResult, InvokeStreamsResult } from '../helpers/invoke-cli'
 import type { ApplicationConfig } from './application-config'
 import { rm } from 'node:fs/promises'
 import { join } from 'pathe'
@@ -32,6 +32,14 @@ export function application(config: ApplicationConfig, isolatedDir: string) {
         ...isolatedEnv,
         VERBOSE: verbose ? 'true' : 'false',
       }).invoke(args)
+    },
+    cliStreams: (args: Array<string>, options?: CliOptions): InvokeStreamsResult => {
+      const { verbose = false } = options || {}
+
+      return SeccoCLI().setCwd(join(isolatedDir, 'destination')).setEnv({
+        ...isolatedEnv,
+        VERBOSE: verbose ? 'true' : 'false',
+      }).invokeStreams(args)
     },
     watch: (args: Array<string> = []) => {
       return SeccoCLI().setCwd(join(isolatedDir, 'destination')).setEnv({ ...isolatedEnv, VERBOSE: 'true' }).spawn(args)

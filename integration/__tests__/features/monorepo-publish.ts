@@ -1,3 +1,4 @@
+import type { JsonSuccessResult } from '../../../src/utils/json-output'
 import type { Application } from '../../models/application'
 import { readdir, readFile } from 'node:fs/promises'
 import { execaSync } from 'execa'
@@ -97,6 +98,20 @@ describe('monorepo publishing', () => {
       logs.should.contain(`[log] Published \`${name}@`)
     logs.should.contain('[success] Installation finished successfully!')
     expect(exitCode).toBe(0)
+
+    await expectConsistentInstall()
+  })
+
+  it('should keep child process output off stdout with --json', async () => {
+    const { exitCode, stdout, stderr } = app.cliStreams(['--scan-once', '--force-verdaccio', '--json'], { verbose: true })
+
+    expect(exitCode).toBe(0)
+    const lines = stdout.trim().split('\n')
+    expect(lines).toHaveLength(1)
+    const result = JSON.parse(lines[0]) as JsonSuccessResult
+    expect(result).toMatchObject({ ok: true, mode: 'verdaccio', copiedFiles: 0 })
+    expect([...result.packages].sort()).toEqual(Object.keys(PACKAGES).sort())
+    expect(stderr).toContain('[success] Installation finished successfully!')
 
     await expectConsistentInstall()
   })

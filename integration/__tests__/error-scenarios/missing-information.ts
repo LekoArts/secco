@@ -1,3 +1,4 @@
+import type { JsonErrorResult } from '../../../src/utils/json-output'
 import { cp } from 'node:fs/promises'
 import { join } from 'pathe'
 import { createTempDir } from '../../helpers/files'
@@ -25,6 +26,29 @@ describe('missing information', () => {
     logs.should.contain('No `.seccorc` file found in')
     logs.should.contain('Please run `secco init` to create a new `.seccorc` file.')
     expect(exitCode).toBe(1)
+  })
+
+  it('should print the error as JSON with --json', () => {
+    const { exitCode, stdout, stderr } = SeccoCLI().setFixture('empty').invokeStreams(['--scan-once', '--json'])
+
+    expect(exitCode).toBe(1)
+    const lines = stdout.trim().split('\n')
+    expect(lines).toHaveLength(1)
+    const result = JSON.parse(lines[0]) as JsonErrorResult
+    expect(result.ok).toBe(false)
+    expect(result.error.message).toContain('No `.seccorc` file found in')
+    expect(result.error.hint).toContain('Please run `secco init`')
+    expect(stderr).toContain('No `.seccorc` file found in')
+  })
+
+  it('should require --scan-once when --json is set', () => {
+    const { exitCode, stdout } = SeccoCLI().setFixture('empty').invokeStreams(['--json'])
+
+    expect(exitCode).toBe(1)
+    expect(JSON.parse(stdout)).toEqual({
+      ok: false,
+      error: { message: 'The --json flag only works together with --scan-once.', hint: 'Run `secco --scan-once --json` instead.' },
+    })
   })
 
   it('should display error when no package.json is found', () => {

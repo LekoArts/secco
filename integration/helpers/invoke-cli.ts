@@ -12,6 +12,11 @@ const fixturesLocation = join(__dirname, '..', 'fixtures')
 
 type CreateLogsMatcherReturn = ReturnType<typeof createLogsMatcher>
 export type InvokeResult = [exitCode: number | undefined, logsMatcher: CreateLogsMatcherReturn]
+export interface InvokeStreamsResult {
+  exitCode: number | undefined
+  stdout: string
+  stderr: string
+}
 
 export function SeccoCLI() {
   let env: Record<string, string | undefined> = {}
@@ -66,6 +71,26 @@ export function SeccoCLI() {
           execaError.exitCode,
           createLogsMatcher(strip((execaError.stderr?.toString() || ``) + (execaError.stdout?.toString() || ``))),
         ]
+      }
+    },
+
+    /**
+     * Like invoke(), but keeps stdout and stderr apart (e.g. for --json)
+     */
+    invokeStreams: (args: Array<string>): InvokeStreamsResult => {
+      const results = execaSync(process.execPath, [cliLocation].concat(args), {
+        cwd,
+        env: buildEnv(env),
+        extendEnv: false,
+        input,
+        timeout: CLI_TIMEOUT_MS,
+        reject: false,
+      })
+
+      return {
+        exitCode: results.exitCode,
+        stdout: strip(results.stdout.toString()),
+        stderr: strip(results.stderr.toString()),
       }
     },
 

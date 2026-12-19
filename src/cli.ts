@@ -15,6 +15,7 @@ import { getUnknownArguments, suggestOption } from './utils/suggest-option'
 const KNOWN_OPTIONS = [
   'scan-once',
   'force-verdaccio',
+  'json',
   'verbose',
   'help',
   'version',
@@ -85,6 +86,11 @@ See the available commands:
     default: false,
     description: 'Disable file copying/watching and force usage of Verdaccio',
   })
+  .option('json', {
+    type: 'boolean',
+    default: false,
+    description: 'Print a JSON result to stdout and logs to stderr (with --scan-once)',
+  })
   // Standard verbose option
   .option('verbose', {
     type: 'boolean',
@@ -95,6 +101,7 @@ See the available commands:
   .example([
     ['$0', 'Scan destination and copy files from source'],
     ['$0 --scan-once', 'Copy once and exit, e.g. in CI or scripts'],
+    ['$0 --scan-once --json', 'Copy once and print a machine-readable result, e.g. for coding agents'],
     ['$0 packages ars aurea', 'Copy specified packages from source to destination'],
     ['$0 init --source=/absolute/path --yes', 'Create a .seccorc file in the current dir with the provided source path without any prompts'],
   ])
