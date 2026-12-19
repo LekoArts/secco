@@ -37,6 +37,10 @@ describe('unknown options', () => {
       ['--scan-once', '--json', '--bogus'],
       'Unknown option: --bogus',
     ],
+    [
+      ['frobnicate', '--scan-once', '--json'],
+      'Unknown command: frobnicate',
+    ],
   ])('should print the parsing error of %j as JSON', (args, message) => {
     const { exitCode, stdout } = SeccoCLI().setFixture('empty').invokeStreams(args)
 

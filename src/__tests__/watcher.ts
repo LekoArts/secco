@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkDepsChanges } from '../utils/check-deps-changes'
 import { getPackageJson } from '../utils/file'
 import { getDependantPackages } from '../utils/get-dependant-packages'
-import { setJsonResult } from '../utils/json-output'
+import { isJsonOutput, setJsonResult } from '../utils/json-output'
 import { logger } from '../utils/logger'
 import { traversePkgDeps } from '../utils/traverse-pkg-deps'
 import { publishPackagesAndInstall } from '../verdaccio'
@@ -32,6 +32,7 @@ vi.mock('../verdaccio')
 vi.mock('../utils/json-output', async importOriginal => ({
   ...await importOriginal<typeof import('../utils/json-output')>(),
   setJsonResult: vi.fn(),
+  isJsonOutput: vi.fn(() => false),
 }))
 
 const { copyFileMock } = vi.hoisted(() => ({
@@ -248,6 +249,26 @@ describe('watcher', () => {
 
       expect(installDependencies).toHaveBeenCalled()
       expect(process.exit).toHaveBeenCalledWith(0)
+      expect(setJsonResult).not.toHaveBeenCalled()
+    })
+
+    it('should report the missing packages as the JSON error under --json', async () => {
+      vi.mocked(isJsonOutput).mockReturnValueOnce(true)
+      vi.mocked(traversePkgDeps).mockReturnValueOnce({
+        seenPackages: [],
+        depTree: {},
+      })
+
+      await watcher(mockSource, mockDestination, undefined, {
+        ...mockOptions,
+        forceVerdaccio: true,
+        scanOnce: true,
+      })
+
+      // The JSON error is built at exit, so the message must be logged before it (process.exit is mocked, so later logs still run here)
+      const errorCall = vi.mocked(logger.error).mock.calls.findIndex(([msg]) => String(msg).includes('No packages to watch'))
+      expect(errorCall).toBeGreaterThanOrEqual(0)
+      expect(vi.mocked(logger.error).mock.invocationCallOrder[errorCall]).toBeLessThan(vi.mocked(process.exit).mock.invocationCallOrder[0])
       expect(setJsonResult).not.toHaveBeenCalled()
     })
   })

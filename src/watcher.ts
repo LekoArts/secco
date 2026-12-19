@@ -403,7 +403,7 @@ export async function watcher(source: Source, destination: Destination, packages
             finishScanOnce(usedVerdaccio ? 'verdaccio' : 'copy')
         })
         .catch((err) => {
-          // Log the error but don't crash - some files may have failed to copy
+          // In watch mode keep running so later changes can still be copied
           logger.error('One or more file copies failed:', err)
           // The open watcher would otherwise keep a --scan-once run alive forever
           if (scanOnce)

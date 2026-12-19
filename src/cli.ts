@@ -39,6 +39,8 @@ yargsInstace
       // Empty strings come from scripts like `secco "$FLAGS"` and stay allowed
       const unknown = argv._.filter(arg => arg !== '')
       if (unknown.length > 0) {
+        if (argv.json)
+          enableJsonOutput()
         logger.fatal(`Unknown command: ${unknown.join(' ')}
 
 See the available commands:

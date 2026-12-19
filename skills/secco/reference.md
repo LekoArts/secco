@@ -54,7 +54,7 @@ Failure:
 | `-h`, `--help` | Show help |
 | `-v`, `--version` | Show the version |
 
-Unknown flags exit with code 1 and a "Did you mean" suggestion.
+Unknown flags exit with code 1, with a "Did you mean" suggestion when a known flag is close.
 
 ## Commands
 

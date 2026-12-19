@@ -37,7 +37,7 @@ By default, `secco` starts a watch mode that copies changes as they happen and o
 
 secco also guards against the most common mistakes:
 
-- Unknown or mistyped flags (e.g. `--scan-onc`) exit with code 1 and suggest the right flag, instead of being ignored.
+- Unknown or mistyped flags (e.g. `--scan-onc`) exit with code 1 and suggest a close match when there is one, instead of being ignored.
 - When watch mode starts without a terminal, secco prints a hint to stderr explaining how to stop it and pointing to `--scan-once`.
 - `secco init` doesn't wait for prompts in a non-interactive shell. It requires `--source` and `--yes` and exits with an error otherwise.
 
@@ -96,4 +96,4 @@ secco copies files into `node_modules` when it can (`"mode": "copy"`). It publis
 
 If the package isn't installed yet but its dependencies match the published version, secco installs it from npm first and then copies your files over it.
 
-A Verdaccio run takes several seconds instead of a fraction of a second, and apps with workspaces use it on every run. Afterwards, the app's `package.json` and lockfile point at a temporary version like `1.2.3-secco-<id>`. When you're done testing, set those dependency versions back and reinstall instead of committing them.
+A Verdaccio run takes several seconds instead of a fraction of a second, and apps with workspaces use it on every run. Afterwards, the app's `package.json` and lockfile point at a temporary version like `1.2.3-secco-<id>`. When you're done testing, set those dependency versions back and reinstall instead of committing them. With Yarn Berry, secco also changes `.yarnrc.yml` (including `npmRegistryServer`, which points at the local registry that's gone after the run), so restore those settings too.
