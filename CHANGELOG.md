@@ -1,5 +1,33 @@
 # secco
 
+## 4.1.0
+
+### Minor Changes
+
+- Make secco safer to drive from scripts and AI coding agents: ([#316](https://github.com/LekoArts/secco/pull/316))
+  
+  - Unknown or mistyped flags now exit with code 1 and suggest the closest flag (e.g. `--scan-onc` → `Did you mean --scan-once?`). Previously they were ignored, so a typo could silently start the never-ending watch mode.
+  - New `--json` flag for `--scan-once` runs: secco prints one JSON result to stdout (`{"ok":true,"mode":"copy","packages":[...],"copiedFiles":12}`, or `{"ok":false,"error":{...}}` on failure) and sends all logs to stderr.
+  - When watch mode starts without a terminal, secco prints a hint to stderr on how to stop it, or to use `--scan-once` instead.
+  
+  A new [Coding agents](https://secco.lekoarts.de/guide/coding-agents/) guide explains how to set up your agent, including the secco agent skill (`npx skills add LekoArts/secco`).
+
+### Patch Changes
+
+- Polish the `--json` output of `--scan-once` runs: ([#317](https://github.com/LekoArts/secco/pull/317))
+  
+  - Warnings from the local Verdaccio registry now show up on stderr instead of being dropped.
+  - If publishing, installing, or clearing stale files fails during the initial scan, secco logs the error, cleans up, and exits with code 1. The JSON result now carries the real error message instead of only `secco exited with code 1`.
+  - Flag errors are reported as JSON for every spelling of the flag that yargs accepts (`--json=true`), and not for `--no-json` or a `--json` after `--`.
+- Make secco considerably faster: ([#314](https://github.com/LekoArts/secco/pull/314))
+  
+  - Packages that need to be published to the local Verdaccio registry are now published in parallel. Publishing 40 packages of a monorepo went from ~24s to ~6s.
+  - Verdaccio keeps the packages it downloaded from npm between runs, so installs from the local registry no longer re-download every dependency. A run with `--force-verdaccio` in an app with ~200 dependencies went from ~10.5s to ~5s.
+  - Commands that don't need the local registry (e.g. `secco --version`) start ~3x faster, because Verdaccio is only loaded when it is needed.
+  - Copying files into `node_modules` is about twice as fast for large monorepos.
+  - Packages nested inside another package's directory now receive their own files, instead of the files being copied into the outer package.
+  - With Bun, running secco again shortly after a previous run no longer fails with "No version matching … found".
+
 ## 4.0.2
 
 ### Patch Changes
