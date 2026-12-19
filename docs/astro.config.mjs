@@ -66,6 +66,7 @@ export default defineConfig({
             { label: 'Learn secco', link: '/guide/learn-secco/' },
             { label: 'Features', link: '/guide/features/' },
             { label: 'Continuous Integration', link: '/guide/continuous-integration/' },
+            { label: 'Coding agents', link: '/guide/coding-agents/' },
             { label: 'Terminology', link: '/guide/terminology/' },
           ],
         },

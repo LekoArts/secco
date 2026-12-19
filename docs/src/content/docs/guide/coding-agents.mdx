@@ -1,0 +1,99 @@
+---
+title: Coding agents
+description: How to let AI coding agents like Claude Code, Cursor, Codex, or Mastra Code test your local packages with secco
+---
+
+Coding agents such as Claude Code, Cursor, Codex, or Mastra Code can use secco to test changes to a library inside an app, just like you would. They run commands without a terminal attached and wait for each one to finish, so they need to use secco a little differently than a person does.
+
+## Install the skill
+
+The recommended way to teach your agent is the secco [agent skill](https://github.com/LekoArts/secco/tree/main/skills/secco). Install it into your project with:
+
+```shell
+npx skills add LekoArts/secco
+```
+
+The [`skills` CLI](https://github.com/vercel-labs/skills) asks which agents to install it for. Agents load the skill on their own when you ask them to try library changes in an app or mention secco.
+
+## No skills support?
+
+If your agent doesn't support skills, add this to your `AGENTS.md`, `CLAUDE.md`, or equivalent instructions file:
+
+```md title="AGENTS.md"
+## Testing local packages with secco
+
+- Run secco inside the app (the destination), not inside the library.
+- Always run `secco --scan-once --json`. Never run bare `secco`: it starts a watch mode that never exits.
+- Check `ok` in the JSON printed to stdout. On `"ok": false`, read `error.message` and `error.hint`, fix the cause, and rerun.
+- Without a `.seccorc`, set the source with `SECCO_SOURCE_PATH=/absolute/path/to/library` or `secco init --source=/absolute/path/to/library --yes`.
+- After a run in `"verdaccio"` mode, the app's `package.json` and lockfile point at a temporary `-secco-` version. Don't commit those changes; when done, set those versions back and reinstall.
+```
+
+## Why agents need a different mode
+
+By default, `secco` starts a watch mode that copies changes as they happen and only stops when you press <kbd>Ctrl</kbd>+<kbd>C</kbd>. An agent waiting for the command to finish would wait until its tool timeout.
+
+[`--scan-once`](/reference/flags/#--scan-once) copies once and exits. [`--json`](/reference/flags/#--json) adds one machine-readable result on stdout and moves all logs to stderr, so the agent doesn't have to parse logs to know whether the run worked.
+
+secco also guards against the most common mistakes:
+
+- Unknown or mistyped flags (e.g. `--scan-onc`) exit with code 1 and suggest a close match when there is one, instead of being ignored.
+- When watch mode starts without a terminal, secco prints a hint to stderr explaining how to stop it and pointing to `--scan-once`.
+- `secco init` doesn't wait for prompts in a non-interactive shell. It requires `--source` and `--yes` and exits with an error otherwise.
+
+## Recommended workflow
+
+1. Edit the library (the source).
+1. Run `secco --scan-once --json` inside the app (the destination).
+1. Check `ok`, then run the app's tests, build, or start script.
+1. Repeat. When the library's dependencies don't change and the app doesn't use workspaces, later runs only copy files and take about half a second.
+
+## Setup without prompts
+
+secco needs to know where the source is. Either write a `.seccorc` once:
+
+```shell
+secco init --source=/absolute/path/to/library --yes
+```
+
+Or pass the path for a single run, without writing any file:
+
+```shell
+SECCO_SOURCE_PATH=/absolute/path/to/library secco --scan-once --json
+```
+
+The source package also has to be a dependency (or devDependency) in the app's `package.json`.
+
+## Reading results
+
+With `--json`, stdout contains exactly one line when secco exits. A successful run:
+
+```json
+{ "ok": true, "mode": "copy", "packages": ["my-lib"], "copiedFiles": 12 }
+```
+
+A failed run:
+
+```json
+{ "ok": false, "error": { "message": "No `.seccorc` file found in /path/to/app", "hint": "Please run `secco init` to create a new `.seccorc` file." } }
+```
+
+`hint` is left out when secco has no suggestion. The exit codes are:
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The run finished. Check `ok`: a run that finds nothing to do exits with `0` but reports `"ok": false` |
+| `1` | An error, e.g. a missing config, an unknown flag, or a failed publish or install |
+| `130` / `143` | Stopped with `SIGINT` / `SIGTERM`. secco restores the source's `package.json`, removes its temporary `.npmrc` entries, and stops the local registry before exiting |
+
+## When Verdaccio kicks in
+
+secco copies files into `node_modules` when it can (`"mode": "copy"`). It publishes the source to a temporary local [Verdaccio](https://verdaccio.org/) registry and installs it from there instead (`"mode": "verdaccio"`) when:
+
+- The app uses workspaces
+- The library's dependencies differ from the installed version (or, if the package isn't installed yet, from the version published on npm)
+- You pass [`--force-verdaccio`](/reference/flags/#--force-verdaccio)
+
+If the package isn't installed yet but its dependencies match the published version, secco installs it from npm first and then copies your files over it.
+
+A Verdaccio run takes several seconds instead of a fraction of a second, and apps with workspaces use it on every run. Afterwards, the app's `package.json` and lockfile point at a temporary version like `1.2.3-secco-<id>`. When you're done testing, set those dependency versions back and reinstall instead of committing them. With Yarn Berry, secco also changes `.yarnrc.yml` (including `npmRegistryServer`, which points at the local registry that's gone after the run), so restore those settings too.

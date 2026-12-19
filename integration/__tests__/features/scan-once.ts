@@ -65,6 +65,22 @@ describe('scan-once', () => {
       expect(await fileExists(join(installedPkgDir, 'stale.js'))).toBe(false)
     })
 
+    it('should print a single JSON result on stdout and logs on stderr with --json', async () => {
+      const { exitCode, stdout, stderr } = app.cliStreams(['--scan-once', '--json'], { verbose: true })
+
+      expect(exitCode).toBe(0)
+      const lines = stdout.trim().split('\n')
+      expect(lines).toHaveLength(1)
+      expect(JSON.parse(lines[0])).toEqual({
+        ok: true,
+        mode: 'copy',
+        packages: ['say-hello-world'],
+        copiedFiles: 2,
+      })
+      expect(stderr).toContain('[info] Copied 2 files. Exiting...')
+      expect(stderr).toContain('[debug] Detected package manager in destination')
+    })
+
     it('should copy changed files in watch mode', async () => {
       const watcher = app.watch()
       const copiedFile = join(app.dir, 'destination/node_modules/say-hello-world/index.mjs')

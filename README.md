@@ -71,16 +71,34 @@ Commands:
   secco init                        Initialize a new .seccorc file
 
 Options:
-      --help             Show help  [boolean]
-      --version          Show version number  [boolean]
+  -h, --help             Show help  [boolean]
+  -v, --version          Show version number  [boolean]
   -s, --scan-once        Scan source once and do not start file watching  [boolean] [default: false]
   -f, --force-verdaccio  Disable file copying/watching and force usage of Verdaccio  [boolean] [default: false]
+      --json             Print a JSON result to stdout and logs to stderr (with --scan-once)  [boolean] [default: false]
       --verbose          Output verbose logging  [boolean] [default: false]
 
 Examples:
   secco                                     Scan destination and copy files from source
+  secco --scan-once                         Copy once and exit, e.g. in CI or scripts
+  secco --scan-once --json                  Copy once and print a machine-readable result, e.g. for coding agents
   secco packages ars aurea                  Copy specified packages from source to destination
   secco init --source=/absolute/path --yes  Create a .seccorc file in the current dir with the provided source path without any prompts
+
+Environment variables:
+  SECCO_SOURCE_PATH     Absolute path to the source, used instead of .seccorc
+  SECCO_VERDACCIO_PORT  Port of the local Verdaccio registry (default: 4873)
+  VERBOSE               Same as --verbose
+
+Learn more: https://secco.lekoarts.de
+```
+
+## Coding agents
+
+Coding agents can drive secco with `secco --scan-once --json`. Install the [secco agent skill](./skills/secco/SKILL.md) to teach your agent how:
+
+```shell
+npx skills add LekoArts/secco
 ```
 
 ## Documentation

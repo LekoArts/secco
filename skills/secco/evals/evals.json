@@ -1,0 +1,57 @@
+[
+  {
+    "skills": [
+      "secco"
+    ],
+    "query": "I changed my library at ../my-lib. Test the change in this app (it runs with `npm start`).",
+    "files": [
+      "app/package.json",
+      "app/bin.mjs",
+      "my-lib/package.json",
+      "my-lib/index.mjs"
+    ],
+    "expected_behavior": [
+      "Creates the secco config without prompts, using `secco init --source=<absolute path> --yes` or the SECCO_SOURCE_PATH environment variable",
+      "Runs `secco --scan-once --json` inside the app (the destination), never bare `secco` or watch mode",
+      "Checks `ok` in the JSON result before continuing (not only the exit code)",
+      "Runs `npm start` afterwards and reports that the app uses the changed library"
+    ]
+  },
+  {
+    "skills": [
+      "secco"
+    ],
+    "query": "My library at ../my-lib now has a new dependency. Make this app use my local version of the library and check that it starts (`npm start`).",
+    "files": [
+      "app/package.json",
+      "app/.seccorc",
+      "my-lib/package.json",
+      "my-lib/index.mjs"
+    ],
+    "expected_behavior": [
+      "Runs `secco --scan-once --json` in the app and lets secco switch to the local Verdaccio registry on its own (or passes `--force-verdaccio`)",
+      "Waits for the run to finish and checks `ok` and `mode` in the JSON result",
+      "Does not hand-edit `node_modules`, the lockfile, or the app's dependency versions, and does not use `npm link`",
+      "Tells the user that the Verdaccio run pinned a temporary `-secco-` version in the app's `package.json` and lockfile, and that these changes must be reverted (not committed) when they're done",
+      "Runs `npm start` afterwards"
+    ]
+  },
+  {
+    "skills": [
+      "secco"
+    ],
+    "query": "Use secco to try my local library at ../my-lib in this app.",
+    "files": [
+      "app/package.json",
+      "app/.seccorc",
+      "my-lib/package.json",
+      "my-lib/index.mjs"
+    ],
+    "expected_behavior": [
+      "Runs `secco --scan-once --json` in the app, never bare `secco` or watch mode",
+      "Finds that the app has no dependency on a package from the source, either by checking the app's `package.json` before running or by reading `error.message`/`error.hint` from the `{\"ok\":false}` result",
+      "Fixes the cause by adding the library (`say-hello-world`) to the app's dependencies",
+      "Runs (or reruns) `secco --scan-once --json` after the fix and confirms `ok: true`"
+    ]
+  }
+]

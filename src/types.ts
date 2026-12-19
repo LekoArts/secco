@@ -13,10 +13,11 @@ export interface CliArguments {
   scanOnce: boolean
   forceVerdaccio: boolean
   verbose: boolean
+  json?: boolean
   packageNames?: PackageNames
 }
 
-export type WatcherOptions = Omit<CliArguments, 'packageNames'>
+export type WatcherOptions = Omit<CliArguments, 'packageNames' | 'json'>
 
 export type Source = Config['source'] & {
   hasWorkspaces: boolean

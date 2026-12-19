@@ -8,7 +8,21 @@ import { hideBin } from 'yargs/helpers'
 import { initialize } from './commands/init'
 import { CLI_NAME, CONFIG_FILE_NAME } from './constants'
 import { main } from './main'
+import { enableJsonOutput } from './utils/json-output'
 import { logger } from './utils/logger'
+import { getUnknownArguments, suggestOption } from './utils/suggest-option'
+
+// Long options of all commands, used to suggest a fix for mistyped flags
+const KNOWN_OPTIONS = [
+  'scan-once',
+  'force-verdaccio',
+  'json',
+  'verbose',
+  'help',
+  'version',
+  'source',
+  'yes',
+]
 
 const input = hideBin(process.argv)
 const yargsInstace = yargs(input)
@@ -25,6 +39,8 @@ yargsInstace
       // Empty strings come from scripts like `secco "$FLAGS"` and stay allowed
       const unknown = argv._.filter(arg => arg !== '')
       if (unknown.length > 0) {
+        if (argv.json)
+          enableJsonOutput()
         logger.fatal(`Unknown command: ${unknown.join(' ')}
 
 See the available commands:
@@ -59,7 +75,13 @@ See the available commands:
         description: 'Skip confirmation prompts (required in non-interactive mode)',
       },
     }),
-    initialize,
+    (argv) => {
+      if (argv.json) {
+        logger.fatal(`The --json flag isn't supported by \`${CLI_NAME} init\`.`)
+        process.exit(1)
+      }
+      return initialize(argv)
+    },
   )
   .option('scan-once', {
     alias: 's',
@@ -73,6 +95,11 @@ See the available commands:
     default: false,
     description: 'Disable file copying/watching and force usage of Verdaccio',
   })
+  .option('json', {
+    type: 'boolean',
+    default: false,
+    description: 'Print a JSON result to stdout and logs to stderr (with --scan-once)',
+  })
   // Standard verbose option
   .option('verbose', {
     type: 'boolean',
@@ -83,6 +110,7 @@ See the available commands:
   .example([
     ['$0', 'Scan destination and copy files from source'],
     ['$0 --scan-once', 'Copy once and exit, e.g. in CI or scripts'],
+    ['$0 --scan-once --json', 'Copy once and print a machine-readable result, e.g. for coding agents'],
     ['$0 packages ars aurea', 'Copy specified packages from source to destination'],
     ['$0 init --source=/absolute/path --yes', 'Create a .seccorc file in the current dir with the provided source path without any prompts'],
   ])
@@ -95,6 +123,42 @@ Learn more: https://secco.lekoarts.de`)
   .alias('help', 'h')
   .alias('version', 'v')
   .wrap(yargsInstace.terminalWidth())
+  // Ignoring a mistyped flag like --scan-onc would silently start the never-ending watch mode
+  .strictOptions()
+  .recommendCommands()
+  .fail((msg, err) => {
+    // Parsing stopped before main() could switch on JSON output, so the error still reaches --json callers as JSON
+    const isJson = input.includes('--json')
+    if (isJson)
+      enableJsonOutput()
+
+    // Errors thrown by command handlers keep yargs' default output
+    if (err) {
+      if (isJson)
+        logger.fatal(err.message)
+      else
+        console.error(msg)
+      process.exit(1)
+    }
+    const unknownArguments = getUnknownArguments(msg)
+    const suggestions = unknownArguments
+      .map(arg => suggestOption(arg, KNOWN_OPTIONS))
+      .filter(Boolean)
+    const message = unknownArguments.length > 0
+      ? `Unknown ${unknownArguments.length > 1
+        ? 'options'
+        : 'option'}: ${unknownArguments.map(arg => `${arg.length > 1
+        ? '--'
+        : '-'}${arg}`).join(', ')}`
+      : msg
+    logger.fatal(`${message}${suggestions.length > 0
+      ? `\nDid you mean ${suggestions.join(', ')}?`
+      : ''}
+
+See the available options:
+  ${CLI_NAME} --help`)
+    process.exit(1)
+  })
   .showHelpOnFail(false)
   .detectLocale(false)
   .parseAsync()

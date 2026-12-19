@@ -10,6 +10,7 @@ import { checkDepsChanges } from './utils/check-deps-changes'
 import { createFileCopier } from './utils/copy-file'
 import { getPackageJson } from './utils/file'
 import { getDependantPackages } from './utils/get-dependant-packages'
+import { isJsonOutput, setJsonResult } from './utils/json-output'
 import { logger } from './utils/logger'
 import { createPackageMatcher } from './utils/package-matcher'
 import { setDefaultSpawnStdio } from './utils/promisified-spawn'
@@ -20,12 +21,14 @@ import { prepareGracefulExit } from './verdaccio/cleanup-tasks'
 
 let numOfCopiedFiles = 0
 const MAX_COPY_RETRIES = 3
+const NO_PACKAGES_MESSAGE = 'No packages to watch. Add the package names of your source to the \`package.json\` of your destination and try again.'
+export const WATCH_MODE_HINT = `Watching for changes. Stop with Ctrl+C or SIGTERM, or run "${CLI_NAME} --scan-once" to copy once and exit.`
 
-function quit() {
+function quit(code = 0) {
   prepareGracefulExit()
 
   logger.info(`Copied ${numOfCopiedFiles} files. Exiting...`)
-  process.exit(0)
+  process.exit(code)
 }
 
 interface CopyPathArgs {
@@ -46,7 +49,12 @@ export async function watcher(source: Source, destination: Destination, packages
   const { verbose: isVerbose, scanOnce } = options
   let { forceVerdaccio } = options
 
-  setDefaultSpawnStdio(isVerbose ? 'inherit' : 'ignore')
+  const isJson = isJsonOutput()
+  // Under --json, stdout is reserved for the result, so verbose child output goes to stderr instead
+  setDefaultSpawnStdio(isVerbose
+    ? (isJson ? 'inherit-to-stderr' : 'inherit')
+    : 'ignore')
+  const silentInstall = !isVerbose || isJson
 
   // Current logic of copying files from source to destination doesn't work with workspaces (inside destination), so force verdaccio usage for now.
   // TODO: Implement file copying logic for workspaces in destination
@@ -147,7 +155,19 @@ export async function watcher(source: Source, destination: Destination, packages
     }
   }
 
+  function finishScanOnce(mode: 'copy' | 'verdaccio') {
+    setJsonResult({
+      ok: true,
+      mode,
+      packages: allPackagesToWatch,
+      copiedFiles: numOfCopiedFiles,
+    })
+    quit()
+  }
+
   if (forceVerdaccio) {
+    let failed = false
+
     try {
       logger.debug(`Running ${CLI_NAME} with --force-verdaccio flag. Packages to watch: ${allPackagesToWatch.join(', ')}`)
 
@@ -165,21 +185,31 @@ export async function watcher(source: Source, destination: Destination, packages
         logger.log('Installing dependencies from public npm registry...')
         await installDependencies({
           cwd: process.cwd(),
-          silent: !isVerbose,
+          silent: silentInstall,
         })
         logger.success('Installation complete')
       }
     }
     catch (e) {
+      failed = true
       logger.error(e)
     }
 
-    if (scanOnce)
-      quit()
+    if (scanOnce) {
+      // Under --json, only report success when something was actually published. The exit code stays as before.
+      if (failed || allPackagesToWatch.length === 0) {
+        if (!failed && isJson)
+          logger.error(NO_PACKAGES_MESSAGE)
+        quit()
+      }
+      else {
+        finishScanOnce('verdaccio')
+      }
+    }
   }
 
   if (allPackagesToWatch.length === 0) {
-    logger.error('No packages to watch. Add the package names of your source to the \`package.json\` of your destination and try again.')
+    logger.error(NO_PACKAGES_MESSAGE)
     return
   }
 
@@ -212,8 +242,13 @@ export async function watcher(source: Source, destination: Destination, packages
   let isPublishing = false
   const waitFor = new Set()
   let anyPackageNotInstalled = false
+  let usedVerdaccio = false
 
   const matchPackage = createPackageMatcher(packageNamesToFilePath)
+
+  // Scripts and agents waiting for secco to exit would otherwise hang without knowing why
+  if (!scanOnce && !process.stdout.isTTY)
+    process.stderr.write(`${WATCH_MODE_HINT}\n`)
 
   chokidar
     .watch(watchers, {
@@ -345,13 +380,14 @@ export async function watcher(source: Source, destination: Destination, packages
 
           packagesToPublish.clear()
           isPublishing = false
+          usedVerdaccio = true
         }
         else if (anyPackageNotInstalled) {
           // Use package manager inside destination repository to install dependencies
           logger.log('Installing dependencies from public npm registry...')
           await installDependencies({
             cwd: process.cwd(),
-            silent: !isVerbose,
+            silent: silentInstall,
           })
           logger.success('Installation complete')
         }
@@ -364,11 +400,14 @@ export async function watcher(source: Source, destination: Destination, packages
       Promise.all(allCopies)
         .then(() => {
           if (scanOnce)
-            quit()
+            finishScanOnce(usedVerdaccio ? 'verdaccio' : 'copy')
         })
         .catch((err) => {
-          // Log the error but don't crash - some files may have failed to copy
+          // In watch mode keep running so later changes can still be copied
           logger.error('One or more file copies failed:', err)
+          // The open watcher would otherwise keep a --scan-once run alive forever
+          if (scanOnce)
+            quit(1)
         })
     })
 }
