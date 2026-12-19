@@ -83,6 +83,14 @@ Examples:
   secco init --source=/absolute/path --yes  Create a .seccorc file in the current dir with the provided source path without any prompts
 ```
 
+## Coding agents
+
+Coding agents can drive secco with `secco --scan-once --json`. Install the [secco agent skill](./skills/secco/SKILL.md) to teach your agent how:
+
+```shell
+npx skills add LekoArts/secco
+```
+
 ## Documentation
 
 Visit secco's [official documentation](https://secco.lekoarts.de).
