@@ -1,4 +1,10 @@
-# secco
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/src/assets/secco-dark.svg">
+    <img src="./docs/src/assets/secco.svg" width="40" height="40" align="absmiddle" alt="">
+  </picture>
+  secco
+</h1>
 
 **Local package testing made easy.**
 
