@@ -162,7 +162,7 @@ function expectedOf(history: History): Expected {
       : [],
     warns: isInitialScan
       ? []
-      : ['Installation of dependencies after initial scan is not supported in secco.'],
+      : [`Installation of dependencies after initial scan is not supported in secco.${needsPublishing ? ' Restart secco to install them.' : ''}`],
   }
 }
 

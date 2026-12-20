@@ -310,6 +310,49 @@ describe('checkDepsChanges', () => {
     })
   })
 
+  describe('after initial scan', () => {
+    const RESTART_HINT = 'Installation of dependencies after initial scan is not supported in secco. Restart secco to install them.'
+    const NO_HINT = 'Installation of dependencies after initial scan is not supported in secco.'
+
+    async function warnFor(installed: Record<string, string>, source: Record<string, string>) {
+      mockFs.readFile
+        .mockResolvedValueOnce(JSON.stringify({ name: 'test-package', version: '1.0.0', dependencies: installed }))
+        .mockResolvedValueOnce(JSON.stringify({ name: 'test-package', version: '1.0.0', dependencies: source }))
+
+      const result = await checkDepsChanges({ ...defaultArgs, isInitialScan: false })
+      expect(mockLogger.logger.warn).toHaveBeenCalledTimes(1)
+      return { result, warning: mockLogger.logger.warn.mock.calls[0][0] }
+    }
+
+    it('should tell the user to restart when a dependency was added', async () => {
+      const { result, warning } = await warnFor({ lodash: '4.17.21' }, { lodash: '4.17.21', picocolors: '1.1.1' })
+
+      expect(result.didDepsChange).toBe(true)
+      expect(warning).toBe(RESTART_HINT)
+    })
+
+    it('should tell the user to restart when a dependency version changed', async () => {
+      const { result, warning } = await warnFor({ lodash: '4.17.20' }, { lodash: '4.17.21' })
+
+      expect(result.didDepsChange).toBe(true)
+      expect(warning).toBe(RESTART_HINT)
+    })
+
+    it('should not tell the user to restart when dependencies were only removed', async () => {
+      const { result, warning } = await warnFor({ lodash: '4.17.21', react: '18.0.0' }, { lodash: '4.17.21' })
+
+      expect(result.didDepsChange).toBe(false)
+      expect(warning).toBe(NO_HINT)
+    })
+
+    it('should tell the user to restart when dependencies were added and removed', async () => {
+      const { result, warning } = await warnFor({ react: '18.0.0' }, { picocolors: '1.1.1' })
+
+      expect(result.didDepsChange).toBe(true)
+      expect(warning).toBe(RESTART_HINT)
+    })
+  })
+
   describe('special dependency handling', () => {
     it('should ignore workspace: protocol dependencies', async () => {
       const nodeModulesPackageJson: PackageJson = {

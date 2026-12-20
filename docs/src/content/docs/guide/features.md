@@ -15,6 +15,8 @@ secco boasts a lot of features to enable you to test local changes more quickly.
 
 When copying files isn't enough (for example when the destination uses workspaces, the package isn't installed yet, or its dependencies changed), secco publishes the package to a temporary local [Verdaccio](https://verdaccio.org/) registry. It publishes under a temporary version, `<version>-secco-<postfix>`, so that your local development versions never collide with published ones.
 
+Dependency changes are only installed when secco starts. If you add or change a dependency while secco is watching, it leaves the installed `package.json` alone and the next run picks up the change, so restart secco afterwards.
+
 Before publishing, secco rewrites the package's manifest:
 
 - `version` is set to the temporary version.

@@ -641,6 +641,34 @@ describe('watcher', () => {
       })
     })
 
+    it('should not copy package.json when dependencies changed after the initial scan', async () => {
+      await watcher(mockSource, mockDestination, undefined, mockOptions)
+      await chokidarCallbacks.ready()
+
+      vi.mocked(checkDepsChanges).mockResolvedValueOnce({
+        didDepsChange: true,
+        pkgNotInstalled: false,
+      })
+
+      await chokidarCallbacks.all('change', '/source/packages/package-a/package.json')
+
+      expect(checkDepsChanges).toHaveBeenCalledWith(expect.objectContaining({ isInitialScan: false }))
+      expect(copyFileMock).not.toHaveBeenCalledWith('/source/packages/package-a/package.json', expect.anything())
+      expect(publishPackagesAndInstall).not.toHaveBeenCalled()
+    })
+
+    it('should copy package.json when dependencies did not change after the initial scan', async () => {
+      await watcher(mockSource, mockDestination, undefined, mockOptions)
+      await chokidarCallbacks.ready()
+
+      await chokidarCallbacks.all('change', '/source/packages/package-a/package.json')
+
+      expect(copyFileMock).toHaveBeenCalledWith(
+        '/source/packages/package-a/package.json',
+        'node_modules/package-a/package.json',
+      )
+    })
+
     it('should exit if scanOnce is true after all copies complete', async () => {
       // Reset the file copy to succeed immediately
       copyFileMock.mockImplementation(async () => {})
