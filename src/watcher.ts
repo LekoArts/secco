@@ -345,9 +345,11 @@ export async function watcher(source: Source, destination: Destination, packages
               packagesToPublish.add(pkg)
             })
           }
+          else {
+            // The next run detects dependency changes by comparing against the package.json in node_modules. Copying it now would hide the change, so the new dependencies would never get installed.
+            return
+          }
         }
-
-      // Do not copy package.json files as this will mess up future dependency checks. So if code reaches this path, do nothing.
       }
 
       const localCopies = [

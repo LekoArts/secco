@@ -175,7 +175,9 @@ export async function checkDepsChanges(args: CheckDependencyChangesArgs) {
       }
 
       else {
-        logger.warn(`Installation of dependencies after initial scan is not supported in ${CLI_NAME}.`)
+        logger.warn(`Installation of dependencies after initial scan is not supported in ${CLI_NAME}.${needsPublishing
+          ? ` Restart ${CLI_NAME} to install them.`
+          : ''}`)
       }
 
       return {
