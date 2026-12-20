@@ -55,6 +55,9 @@ export default defineConfig({
       favicon: '/favicon.png',
       lastUpdated: true,
       pagination: false,
+      components: {
+        Hero: './src/components/Hero.astro',
+      },
       customCss: [
         './src/styles/custom.css',
       ],
