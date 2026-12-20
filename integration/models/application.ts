@@ -19,6 +19,8 @@ export function application(config: ApplicationConfig, isolatedDir: string) {
   const isolatedEnv = {
     TMPDIR: join(isolatedDir, 'tmp'),
     NPM_CONFIG_USERCONFIG: join(isolatedDir, 'user.npmrc'),
+    // Yarn Berry caches registry metadata per hostname, ignoring the port, so a dependency fetched through one test's Verdaccio would later resolve to that (dead) port
+    YARN_GLOBAL_FOLDER: join(isolatedDir, 'yarn-global'),
   }
 
   const self = {
