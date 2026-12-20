@@ -8,6 +8,10 @@ When developing and maintaining (multiple) packages, it's a real hassle to use s
 
 secco solves these problems and streamlines the process of local package testing.
 
+<img src="https://secco.lekoarts.de/demo.svg" alt="Terminal demo: secco init points my-app at a local checkout of @acme/greet, secco starts watching, and saving an edit to the library in vim is copied into my-app's node_modules, so the running app restarts and prints the new greeting" width="960">
+
+Edit a package and the app that uses it picks up the change right away. No `npm link`, no publishing, no reinstalling.
+
 **Want to try it?** Start with our [Getting Started](https://secco.lekoarts.de/guide/) guide. Need a longer explanation? Read our [Learn secco](https://secco.lekoarts.de/guide/learn-secco/) tutorial.
 
 **Features:**

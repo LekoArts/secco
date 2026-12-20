@@ -59,3 +59,18 @@
 	max-width: 15rem;
 	filter: drop-shadow(0.35rem 0.35rem 0.4rem rgba(0, 0, 0, 0.5));
 }
+
+/* Homepage demo recording */
+.demo {
+	margin-inline: auto;
+	max-width: 60rem;
+	text-align: center;
+}
+.demo img {
+	width: 100%;
+	height: auto;
+}
+.demo figcaption {
+	margin-top: 0.75rem;
+	color: var(--sl-color-gray-2);
+}

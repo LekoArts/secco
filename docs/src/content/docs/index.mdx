@@ -27,6 +27,11 @@ next: false
 import { Card, CardGrid } from '@astrojs/starlight/components';
 import Footer from '@components/Footer.astro';
 
+<figure class="demo">
+	<img src="/demo.svg" alt="Terminal demo: secco init points my-app at a local checkout of @acme/greet, secco starts watching, and saving an edit to the library in vim is copied into my-app's node_modules, so the running app restarts and prints the new greeting" width="960" height="581" />
+	<figcaption>Edit a package and the app that uses it picks up the change right away. No <code>npm link</code>, no publishing, no reinstalling.</figcaption>
+</figure>
+
 ## Features
 
 <CardGrid>
