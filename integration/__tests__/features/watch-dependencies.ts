@@ -31,8 +31,9 @@ describe('watch mode', () => {
       expect(setup.exitCode, setup.stderr).toBe(0)
       expect(JSON.parse(setup.stdout) as JsonSuccessResult).toMatchObject({ ok: true, mode: 'verdaccio' })
 
-      watcher = app.watch()
-      const output = () => watcher!.getOutput()
+      const running = app.watch()
+      watcher = running
+      const output = () => running.getOutput()
       await vi.waitFor(() => expect(output()).toContain('Copied `package.json`'), WAIT)
 
       const manifest = JSON.parse(await readFile(sourceManifestPath, 'utf-8')) as Record<string, unknown>
@@ -60,14 +61,15 @@ describe('watch mode', () => {
       await appendFile(sourceIndexPath, `\n${marker}\n`)
       await vi.waitFor(async () => expect(await readFile(join(installedDir, 'index.mjs'), 'utf-8')).toContain(marker), WAIT)
 
-      await watcher.stop()
+      await running.stop()
+      watcher = undefined
 
       expect((await installedManifest()).dependencies?.picocolors).toBeUndefined()
       expect(output()).toContain(RESTART_HINT)
 
-      const [exitCode, logs] = app.cli(['--scan-once'])
-      expect(exitCode).toBe(0)
-      logs.should.contain('Publishing `say-hello-world@')
+      const restart = app.cliStreams(['--scan-once'])
+      expect(restart.exitCode, restart.stderr + restart.stdout).toBe(0)
+      expect(restart.stderr + restart.stdout).toContain('Publishing `say-hello-world@')
 
       const { stdout } = execaSync(process.execPath, ['bin.mjs'], {
         cwd: join(app.dir, 'destination'),
