@@ -11,7 +11,8 @@ export default defineConfig({
     starlight({
       title: 'secco',
       logo: {
-        src: './src/assets/secco.png',
+        light: './src/assets/secco.svg',
+        dark: './src/assets/secco-dark.svg',
       },
       description: 'Local package testing made easy. secco is a command-line tool for local development. It uses Verdaccio and direct file copying to apply your latest changes to other projects.',
       editLink: {
@@ -37,11 +38,11 @@ export default defineConfig({
       head: [
         {
           tag: 'meta',
-          attrs: { property: 'og:image', content: `${site}/og.png?v=1` },
+          attrs: { property: 'og:image', content: `${site}/og.png?v=2` },
         },
         {
           tag: 'meta',
-          attrs: { property: 'twitter:image', content: `${site}/og.png?v=1` },
+          attrs: { property: 'twitter:image', content: `${site}/og.png?v=2` },
         },
         {
           tag: 'script',
@@ -52,7 +53,7 @@ export default defineConfig({
           },
         },
       ],
-      favicon: '/favicon.png',
+      favicon: '/favicon.svg',
       lastUpdated: true,
       pagination: false,
       customCss: [

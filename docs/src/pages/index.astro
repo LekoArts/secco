@@ -1,7 +1,8 @@
 ---
-import logo from '../assets/secco.png'
+import logo from '../assets/secco.svg?url'
 import '../styles/home.css'
 
+const socialImage = new URL('/og.png?v=2', Astro.site).href
 const title = 'secco - Local package testing made easy'
 const description = 'Test local package changes in your app without symlinks or npm releases. secco syncs files into node_modules as you save.'
 ---
@@ -10,18 +11,20 @@ const description = 'Test local package changes in your app without symlinks or 
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="/favicon.png" />
+    <link rel="icon" href="/favicon.svg" />
     <link rel="canonical" href={Astro.url.href} />
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
+    <meta property="og:image" content={socialImage} />
+    <meta name="twitter:image" content={socialImage} />
     <meta property="og:type" content="website" />
     <meta property="og:url" content={Astro.url.href} />
   </head>
   <body>
     <header>
-      <a href="/"><img width="32" height="32" alt="" src={logo.src} />secco</a>
+      <a href="/"><img width="32" height="32" alt="" src={logo} />secco</a>
       <a href="/guide/">Docs</a>
       <a href="https://github.com/LekoArts/secco">GitHub ↗</a>
     </header>
