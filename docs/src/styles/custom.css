@@ -54,9 +54,3 @@
 	--sl-color-gray-7: #f7f6f6;
 	--sl-color-black: #ffffff;
 }
-
-.hero img {
-	max-width: 15rem;
-	filter: drop-shadow(0.35rem 0.35rem 0.4rem rgba(0, 0, 0, 0.5));
-}
-
