@@ -1,0 +1,97 @@
+---
+import logo from '../assets/secco.png'
+import '../styles/home.css'
+
+const title = 'secco - Local package testing made easy'
+const description = 'Test local package changes in your app without symlinks or npm releases. secco syncs files into node_modules as you save.'
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/favicon.png" />
+    <link rel="canonical" href={Astro.url.href} />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.url.href} />
+  </head>
+  <body>
+    <header>
+      <a href="/"><img width="32" height="32" alt="" src={logo.src} />secco</a>
+      <a href="/guide/">Docs</a>
+      <a href="https://github.com/LekoArts/secco">GitHub ↗</a>
+    </header>
+    <main>
+      <h1>Edit your package.<br/>See it <em>in your app.</em></h1>
+      <p>secco syncs local changes into <code>node_modules</code> as you save. <br/>No symlinks or npm releases.</p>
+      <div class="start">
+        <div class="command"><code>npx secco@latest init</code><button class="copy">Copy</button></div>
+        <small role="status">Run in your app with Node 24+. <a href="/guide/#initialize-a-seccorc-file">Next steps →</a></small>
+      </div>
+      <section class="lab" aria-label="Interactive simulation">
+        <div class="setup">
+          <div><h2>Try a local edit</h2><p class="hint">Start the simulation to connect <code>@acme/greet</code> to <code>my-app</code>.</p></div>
+          <button class="run">Start secco →</button>
+        </div>
+        <div class="console">
+          <code><span>my-app $</span> npx secco init <wbr/><i>--source</i> ~/code/acme-greet <i>--yes</i></code>
+          <code><span>my-app $</span> npx secco</code>
+          <div class="log" role="status">Ready to connect</div>
+        </div>
+        <div class="pair">
+          <form>
+            <label for="message" class="bar">acme-greet / <strong>index.js</strong></label>
+            <code><b>export const</b> greet = () =&gt;</code>
+            <label class="literal"><input id="message" value="Hello, Ada." maxlength="24" required pattern=".*\S.*" disabled /></label>
+            <button class="save" disabled>Save file</button>
+          </form>
+          <div class="result">
+            <div class="bar">my-app / <strong>terminal</strong></div>
+            <code><b>$</b> node --watch index.js</code>
+            <output>Hello, Ada.</output>
+            <div class="restart" role="status">App running</div>
+          </div>
+        </div>
+      </section>
+      <section class="features">
+        <h2>What secco handles</h2>
+        <div>
+          <article><h3>File syncing</h3><p>Leave secco running while you work. It watches your local packages and copies changed files into the app.</p></article>
+          <article><h3>Local installs</h3><p>When a package needs installing, secco publishes it to a temporary Verdaccio registry on your machine.</p></article>
+          <article><h3>Multiple projects</h3><p>Point each app’s <a href="/reference/config/">.seccorc</a> at its source checkout, including a workspace with several packages.</p></article>
+          <article><h3>Package managers</h3><p>Use npm, pnpm, Yarn or Bun. Your library and app don’t need to use the same one.</p></article>
+          <article><h3>One-off runs</h3><p>Use <code>--scan-once</code> to sync before an end-to-end test and exit. <a href="/guide/continuous-integration/">Set up CI →</a></p></article>
+          <article><h3>Coding agents</h3><p>Add <code>--json</code> to a one-off run so scripts can check what happened. <a href="/guide/coding-agents/">Agent guide →</a></p></article>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="signature">
+        <span>secco</span>
+        <div>Made by <a href="https://www.lekoarts.de?utm_source=secco-website">LekoArts</a></div>
+      </div>
+      <nav aria-label="Learn">
+        <h2>Learn</h2>
+        <a href="/guide/">Getting started</a>
+        <a href="/guide/continuous-integration/">Continuous integration</a>
+        <a href="/guide/coding-agents/">Coding agents</a>
+      </nav>
+      <nav aria-label="Reference">
+        <h2>Reference</h2>
+        <a href="/reference/commands/">Commands</a>
+        <a href="/reference/flags/">Flags</a>
+        <a href="/reference/config/">Configuration</a>
+      </nav>
+      <div class="colophon">
+        <span>© {new Date().getFullYear()} · MIT License</span>
+        <a href="https://github.com/LekoArts/secco">GitHub ↗</a>
+        <a href="https://github.com/LekoArts/secco/issues">Issues ↗</a>
+      </div>
+    </footer>
+    <script src="../home.js"></script>
+  </body>
+</html>
