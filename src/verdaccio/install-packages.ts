@@ -1,6 +1,5 @@
 import type { Destination, PackageJson } from '../types'
 import type { PromisifiedSpawnArgs } from '../utils/promisified-spawn'
-import process from 'node:process'
 import { destr } from 'destr'
 import { execa } from 'execa'
 import fs from 'fs-extra'
@@ -97,9 +96,7 @@ export async function installPackages({ newlyPublishedPackageVersions, packagesT
     logger.success('Installation finished successfully!')
   }
   catch (e) {
-    if (e instanceof Error) {
-      logger.fatal('Installation failed', e)
-      process.exit(1)
-    }
+    // Thrown instead of exiting, so watch mode can report it and keep running
+    throw new Error('Installation from local registry failed', { cause: e })
   }
 }

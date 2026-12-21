@@ -41,7 +41,7 @@ This is useful for CI environments as you can e.g. set up automated test sites w
 
 - **Commands:** `secco`, `secco packages`
 
-Disable the copying of files into `node_modules` and always use Verdaccio. This is helpful for ensuring in e.g. End-To-End test environments that the package installation is correct.
+At startup, always publish the source packages to the local Verdaccio registry and install them, instead of copying their files into `node_modules`. This is helpful for ensuring in e.g. End-To-End test environments that the package installation is correct. Without [`--scan-once`](#--scan-once), secco keeps watching afterwards and copies later changes like usual.
 
 ## `--json`
 
