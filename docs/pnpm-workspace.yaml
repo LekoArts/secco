@@ -1,3 +1,7 @@
 allowBuilds:
   esbuild: true
   sharp: true
+overrides:
+  # Starlight 0.43.3 still depends on @astrojs/markdown-satteri ^0.4, but @astrojs/mdx 8.2 needs ^0.5 as a peer.
+  # Remove once Starlight moves to markdown-satteri 0.5.
+  '@astrojs/mdx': 8.1.6
