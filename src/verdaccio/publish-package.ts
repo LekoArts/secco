@@ -1,6 +1,5 @@
 import type { PublishPackageArgs } from '.'
 import path from 'node:path'
-import process from 'node:process'
 import { CLI_NAME } from '../constants'
 import { adjustPackageJson } from '../utils/adjust-package-json'
 import { getSourcePackageJsonPath } from '../utils/file'
@@ -11,10 +10,8 @@ import { REGISTRY_URL } from './verdaccio-config'
 export async function publishPackage({ packageName, packagesToPublish, packageNamesToFilePath, packageVersions, versionPostfix, source, ignorePackageJsonChanges }: PublishPackageArgs) {
   const sourcePkgJsonPath = getSourcePackageJsonPath(packageName, packageNamesToFilePath)
 
-  if (!sourcePkgJsonPath) {
-    logger.fatal(`Couldn't find package.json for ${packageName} during publishing`)
-    process.exit(1)
-  }
+  if (!sourcePkgJsonPath)
+    throw new Error(`Couldn't find package.json for ${packageName} during publishing`)
 
   const { newPackageVersion, revertAdjustPackageJson } = adjustPackageJson({
     sourcePkgJsonPath,
@@ -46,13 +43,12 @@ export async function publishPackage({ packageName, packagesToPublish, packageNa
     logger.log(`Published \`${packageName}@${newPackageVersion}\` to local registry`)
   }
   catch (e) {
-    if (e instanceof Error) {
-      logger.fatal(`Failed to publish \`${packageName}@${newPackageVersion}\` to local registry`, e)
-      process.exit(1)
-    }
+    // Thrown instead of exiting, so watch mode can report it and keep running
+    throw new Error(`Failed to publish \`${packageName}@${newPackageVersion}\` to local registry`, { cause: e })
   }
-
-  revertAdjustPackageJson()
+  finally {
+    revertAdjustPackageJson()
+  }
 
   return newPackageVersion
 }

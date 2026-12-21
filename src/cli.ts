@@ -112,7 +112,7 @@ See the available commands:
     alias: 'f',
     type: 'boolean',
     default: false,
-    description: 'Disable file copying/watching and force usage of Verdaccio',
+    description: 'Always install through the local Verdaccio registry at startup (watch mode still copies later changes)',
   })
   .option('json', {
     type: 'boolean',

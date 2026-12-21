@@ -232,7 +232,7 @@ describe('watcher', () => {
       })
 
       expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ message: 'Registry timeout' }))
-      expect(process.exit).toHaveBeenCalledWith(0)
+      expect(process.exit).toHaveBeenCalledWith(1)
       expect(setJsonResult).not.toHaveBeenCalled()
     })
 
@@ -943,13 +943,55 @@ describe('watcher', () => {
       expect(vi.mocked(emitJsonEvent).mock.calls.map(([event]) => event)).toEqual([
         {
           event: 'error',
-          error: { message: 'E401' },
+          error: {
+            message: 'E401',
+            hint: expect.stringContaining('restart secco'),
+          },
         },
         {
           event: 'ready',
           mode: 'copy',
           packages: ['package-a'],
           copiedFiles: 0,
+        },
+      ])
+    })
+
+    it.each([
+      [false, 'keep watching and copy files'],
+      [true, 'exit with code 1'],
+    ])('should, when publishing after the initial scan fails and scanOnce is %s, %s', async (scanOnce) => {
+      vi.mocked(checkDepsChanges).mockResolvedValueOnce({ didDepsChange: true, pkgNotInstalled: false })
+      vi.mocked(publishPackagesAndInstall).mockRejectedValueOnce(new Error('Failed to publish'))
+      vi.mocked(getDependantPackages).mockReturnValueOnce(new Set(['package-a']))
+
+      await watcher(mockSource, mockDestination, undefined, { ...mockOptions, scanOnce })
+      const callbacks = captureCallbacks()
+      await callbacks.all('change', '/source/packages/package-a/package.json')
+      await callbacks.all('add', '/source/packages/package-a/index.js')
+      await callbacks.ready()
+      await new Promise(resolve => setImmediate(resolve))
+
+      expect(publishPackagesAndInstall).toHaveBeenCalled()
+      if (scanOnce) {
+        expect(process.exit).toHaveBeenCalledWith(1)
+        expect(setJsonResult).not.toHaveBeenCalled()
+        return
+      }
+      expect(process.exit).not.toHaveBeenCalled()
+      expect(vi.mocked(emitJsonEvent).mock.calls.map(([event]) => event)).toEqual([
+        {
+          event: 'error',
+          error: {
+            message: 'Failed to publish',
+            hint: expect.stringContaining('restart secco'),
+          },
+        },
+        {
+          event: 'ready',
+          mode: 'copy',
+          packages: ['package-a'],
+          copiedFiles: 2,
         },
       ])
     })

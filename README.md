@@ -85,7 +85,7 @@ Options:
   -h, --help             Show help  [boolean]
   -v, --version          Show version number  [boolean]
   -s, --scan-once        Scan source once and do not start file watching  [boolean] [default: false]
-  -f, --force-verdaccio  Disable file copying/watching and force usage of Verdaccio  [boolean] [default: false]
+  -f, --force-verdaccio  Always install through the local Verdaccio registry at startup (watch mode still copies later changes)  [boolean] [default: false]
       --json             Print JSON to stdout and logs to stderr: one result with --scan-once, otherwise one event per line  [boolean] [default: false]
       --verbose          Output verbose logging  [boolean] [default: false]
 

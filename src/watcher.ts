@@ -180,6 +180,21 @@ export async function watcher(source: Source, destination: Destination, packages
     quit()
   }
 
+  /**
+   * In watch mode a failed publish or install doesn't stop secco, file changes are still copied
+   */
+  function emitInstallError(e: unknown) {
+    emitJsonEvent({
+      event: 'error',
+      error: {
+        message: e instanceof Error
+          ? e.message
+          : String(e),
+        hint: `Fix the problem and restart ${CLI_NAME} to install again. Until then changed files are still copied.`,
+      },
+    })
+  }
+
   let usedVerdaccio = false
   if (forceVerdaccio) {
     let failed = false
@@ -210,24 +225,16 @@ export async function watcher(source: Source, destination: Destination, packages
     catch (e) {
       failed = true
       logger.error(e)
-      if (!scanOnce) {
-        emitJsonEvent({
-          event: 'error',
-          error: {
-            message: e instanceof Error
-              ? e.message
-              : String(e),
-          },
-        })
-      }
+      if (!scanOnce)
+        emitInstallError(e)
     }
 
     if (scanOnce) {
-      // Under --json, only report success when something was actually published. The exit code stays as before.
+      // Under --json, only report success when something was actually published
       if (failed || allPackagesToWatch.length === 0) {
         if (!failed && isJson)
           logger.error(NO_PACKAGES_MESSAGE)
-        quit()
+        quit(failed ? 1 : 0)
       }
       else {
         finishScanOnce('verdaccio')
@@ -398,31 +405,41 @@ export async function watcher(source: Source, destination: Destination, packages
 
           logger.debug(`Initial scan complete.`)
 
-          if (packagesToPublish.size > 0) {
-            isPublishing = true
+          try {
+            if (packagesToPublish.size > 0) {
+              isPublishing = true
 
-            logger.debug(`Trying to publish: ${Array.from(packagesToPublish).join(', ')}`)
+              logger.debug(`Trying to publish: ${Array.from(packagesToPublish).join(', ')}`)
 
-            await publishPackagesAndInstall({
-              packagesToPublish: Array.from(packagesToPublish),
-              packageNamesToFilePath,
-              ignorePackageJsonChanges,
-              source,
-              destination,
-            })
+              await publishPackagesAndInstall({
+                packagesToPublish: Array.from(packagesToPublish),
+                packageNamesToFilePath,
+                ignorePackageJsonChanges,
+                source,
+                destination,
+              })
 
+              usedVerdaccio = true
+            }
+            else if (anyPackageNotInstalled) {
+              // Use package manager inside destination repository to install dependencies
+              logger.log('Installing dependencies from public npm registry...')
+              await installDependencies({
+                cwd: process.cwd(),
+                silent: silentInstall,
+              })
+              logger.success('Installation complete')
+            }
+          }
+          catch (e) {
+            if (scanOnce)
+              throw e
+            logger.error(e)
+            emitInstallError(e)
+          }
+          finally {
             packagesToPublish.clear()
             isPublishing = false
-            usedVerdaccio = true
-          }
-          else if (anyPackageNotInstalled) {
-            // Use package manager inside destination repository to install dependencies
-            logger.log('Installing dependencies from public npm registry...')
-            await installDependencies({
-              cwd: process.cwd(),
-              silent: silentInstall,
-            })
-            logger.success('Installation complete')
           }
 
           await clearStaleJsFileFromNodeModules()
