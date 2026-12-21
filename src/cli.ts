@@ -8,7 +8,7 @@ import { hideBin, Parser } from 'yargs/helpers'
 import { initialize } from './commands/init'
 import { CLI_NAME, CONFIG_FILE_NAME } from './constants'
 import { main } from './main'
-import { enableJsonOutput, enableJsonWatchEvents } from './utils/json-output'
+import { enableJsonOutput } from './utils/json-output'
 import { logger } from './utils/logger'
 import { getUnknownArguments, suggestOption } from './utils/suggest-option'
 
@@ -39,11 +39,8 @@ yargsInstace
       // Empty strings come from scripts like `secco "$FLAGS"` and stay allowed
       const unknown = argv._.filter(arg => arg !== '')
       if (unknown.length > 0) {
-        if (argv.json) {
-          enableJsonOutput()
-          if (!argv.scanOnce)
-            enableJsonWatchEvents()
-        }
+        if (argv.json)
+          enableJsonOutput(argv.scanOnce ? 'result' : 'events')
         logger.fatal(`Unknown command: ${unknown.join(' ')}
 
 See the available commands:
@@ -135,13 +132,16 @@ Learn more: https://secco.lekoarts.de`)
     // yargs' parser handles --json=true, --no-json, and anything after --
     const parsed = Parser(input, {
       boolean: ['json', 'scan-once'],
+      alias: {
+        'scan-once': ['s'],
+      },
     })
     const isJson = parsed.json === true
+    // Without --scan-once the caller expects watch mode's events, so the error arrives as its exit event
     if (isJson) {
-      enableJsonOutput()
-      // Without --scan-once the caller expects watch mode's events, so the error arrives as its exit event
-      if (parsed['scan-once'] !== true && parsed._[0] !== 'init')
-        enableJsonWatchEvents()
+      enableJsonOutput(parsed['scan-once'] === true || parsed._[0] === 'init'
+        ? 'result'
+        : 'events')
     }
 
     // Errors thrown by command handlers keep yargs' default output

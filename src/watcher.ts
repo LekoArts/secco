@@ -19,22 +19,16 @@ import { intersection, uniq } from './utils/underscore'
 import { publishPackagesAndInstall } from './verdaccio'
 import { prepareGracefulExit } from './verdaccio/cleanup-tasks'
 
-let numOfCopiedFiles = 0
 const MAX_COPY_RETRIES = 3
 const NO_PACKAGES_MESSAGE = 'No packages to watch. Add the package names of your source to the \`package.json\` of your destination and try again.'
 export const WATCH_MODE_HINT = `Watching for changes. Stop with Ctrl+C or SIGTERM, or run "${CLI_NAME} --scan-once" to copy once and exit.`
-
-function quit(code = 0) {
-  prepareGracefulExit()
-
-  logger.info(`Copied ${numOfCopiedFiles} files. Exiting...`)
-  process.exit(code)
-}
 
 interface CopyPathArgs {
   oldPath: string
   newPath: string
   packageName: string
+  /** Path relative to the package root */
+  packageFile: string
 }
 
 interface PrivateCopyPathArgs extends CopyPathArgs {
@@ -63,6 +57,14 @@ export async function watcher(source: Source, destination: Destination, packages
     logger.info('Workspaces detected in destination. Automatically enabling \`--force-verdaccio\` flag.')
   }
 
+  let numOfCopiedFiles = 0
+  function quit(code = 0) {
+    prepareGracefulExit()
+
+    logger.info(`Copied ${numOfCopiedFiles} files. Exiting...`)
+    process.exit(code)
+  }
+
   let afterPackageInstallation = false
   // Initial copies are summed up in the `ready` event, only later ones get their own event
   let isReady = false
@@ -81,7 +83,7 @@ export async function watcher(source: Source, destination: Destination, packages
         emitJsonEvent({
           event: 'copied',
           package: args.packageName,
-          file: relative(join('node_modules', args.packageName), newPath),
+          file: args.packageFile,
         })
       }
 
@@ -103,12 +105,10 @@ export async function watcher(source: Source, destination: Destination, packages
     })
   }
 
-  function copyPath({ oldPath, newPath, packageName }: CopyPathArgs) {
+  function copyPath(copyArgs: CopyPathArgs) {
     return new Promise<void>((resolve, reject) => {
       const args = {
-        oldPath,
-        newPath,
-        packageName,
+        ...copyArgs,
         resolve,
         reject,
       }
@@ -180,7 +180,7 @@ export async function watcher(source: Source, destination: Destination, packages
     quit()
   }
 
-  let publishedWithVerdaccio = false
+  let usedVerdaccio = false
   if (forceVerdaccio) {
     let failed = false
 
@@ -195,7 +195,7 @@ export async function watcher(source: Source, destination: Destination, packages
           source,
           destination,
         })
-        publishedWithVerdaccio = true
+        usedVerdaccio = true
       }
       else {
         // Use package manager inside destination repository to install dependencies
@@ -269,7 +269,6 @@ export async function watcher(source: Source, destination: Destination, packages
   let isPublishing = false
   const waitFor = new Set()
   let anyPackageNotInstalled = false
-  let usedVerdaccio = publishedWithVerdaccio
 
   const matchPackage = createPackageMatcher(packageNamesToFilePath)
 
@@ -379,7 +378,12 @@ export async function watcher(source: Source, destination: Destination, packages
         }
       }
 
-      const copy = copyPath({ oldPath: file, newPath: nodeModulesFilePath, packageName })
+      const copy = copyPath({
+        oldPath: file,
+        newPath: nodeModulesFilePath,
+        packageName,
+        packageFile: relativePackageFile,
+      })
       // Only the initial copies are awaited. A later failure is already logged, so keep watching instead of crashing on an unhandled rejection
       copy.catch(() => {})
       if (!isReady)
@@ -434,37 +438,55 @@ export async function watcher(source: Source, destination: Destination, packages
       }
 
       const mode = usedVerdaccio ? 'verdaccio' : 'copy'
-      function markReady() {
-        isReady = true
-        emitJsonEvent({
-          event: 'ready',
-          mode,
-          packages: allPackagesToWatch,
-          copiedFiles: numOfCopiedFiles,
-        })
-      }
-
-      // All files watched, quit once all files are copied and scanOnce is true
-      Promise.all(allCopies)
-        .then(() => {
-          if (scanOnce)
-            finishScanOnce(mode)
-          else
-            markReady()
-        })
-        .catch((err: Error) => {
-          logger.error('One or more file copies failed:', err)
-          // The open watcher would otherwise keep a --scan-once run alive forever
-          if (scanOnce) {
-            quit(1)
-            return
-          }
-          // In watch mode keep running so later changes can still be copied
-          emitJsonEvent({
-            event: 'error',
-            error: { message: `One or more file copies failed: ${err.message}` },
-          })
-          markReady()
-        })
+      // Not awaited: copies retry with backoff, chokidar doesn't need to wait for them
+      void settleInitialCopies().then(failures => finishInitialCopies(mode, failures))
     })
+
+  function finishInitialCopies(mode: 'copy' | 'verdaccio', failures: Array<Error>) {
+    if (failures.length > 0) {
+      logger.error('One or more file copies failed:', failures[0])
+      // The open watcher would otherwise keep a --scan-once run alive forever
+      if (scanOnce) {
+        quit(1)
+        return
+      }
+      // In watch mode keep running so later changes can still be copied
+      emitJsonEvent({
+        event: 'error',
+        error: { message: `${failures.length} file ${failures.length === 1
+          ? 'copy'
+          : 'copies'} failed: ${failures[0].message}` },
+      })
+    }
+
+    if (scanOnce) {
+      finishScanOnce(mode)
+      return
+    }
+
+    isReady = true
+    emitJsonEvent({
+      event: 'ready',
+      mode,
+      packages: allPackagesToWatch,
+      copiedFiles: numOfCopiedFiles,
+    })
+  }
+
+  /**
+   * Wait until every initial copy is done, including retries and copies queued while waiting, so `ready` really means the destination is up to date
+   */
+  async function settleInitialCopies() {
+    const failures: Array<Error> = []
+    let settled = 0
+    while (settled < allCopies.length) {
+      const batch = allCopies.slice(settled)
+      settled = allCopies.length
+      for (const result of await Promise.allSettled(batch)) {
+        if (result.status === 'rejected')
+          failures.push(result.reason as Error)
+      }
+    }
+    return failures
+  }
 }

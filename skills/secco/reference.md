@@ -86,10 +86,16 @@ source.path=/absolute/path/to/library
 
 `secco --json` (without `--scan-once`) keeps watching and prints one JSON object per line on stdout. Only use it if you can run it as a background process and stop it later (`SIGTERM`).
 
-| Event | Meaning |
-| --- | --- |
-| `{"event":"ready","mode","packages","copiedFiles"}` | Initial scan done, edits are copied from now on |
-| `{"event":"copied","package","file"}` | A changed file was copied (`file` is relative to the package) |
-| `{"event":"warning","message","hint?"}` | Needs attention, e.g. dependencies changed: stop and rerun secco |
-| `{"event":"error","error":{"message","hint?"}}` | A copy failed, secco keeps watching |
-| `{"event":"exit","ok", …}` | Last line. `signal` when stopped, `error` when it failed |
+| `event` | Fields | Meaning |
+| --- | --- | --- |
+| `ready` | `mode`, `packages`, `copiedFiles` | Initial scan done, edits are copied from now on. Check for `error` events before it |
+| `copied` | `package`, `file` | A changed file was copied (`file` is relative to the package) |
+| `warning` | `message`, optional `hint` | Needs attention, e.g. dependencies changed: stop and rerun secco |
+| `error` | `error.message`, optional `error.hint` | A copy or local registry publish failed, secco keeps watching |
+| `exit` | `ok`, optional `signal`, `error` when `ok` is false | Always the last line. If secco fails to start, it comes instead of `ready` |
+
+```jsonl
+{"event":"ready","mode":"copy","packages":["my-lib"],"copiedFiles":12}
+{"event":"copied","package":"my-lib","file":"dist/index.js"}
+{"event":"exit","ok":true,"signal":"SIGTERM"}
+```

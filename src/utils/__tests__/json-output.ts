@@ -81,8 +81,8 @@ describe('enableJsonOutput', () => {
     expect(isJsonOutput()).toBe(false)
     expect(logger.options.stdout).toBe(process.stdout)
 
-    enableJsonOutput()
-    enableJsonOutput()
+    enableJsonOutput('result')
+    enableJsonOutput('result')
 
     expect(isJsonOutput()).toBe(true)
     expect(logger.options.stdout).toBe(process.stderr)
@@ -107,7 +107,7 @@ describe('enableJsonOutput', () => {
     const { enableJsonOutput } = await import('../json-output')
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
 
-    enableJsonOutput()
+    enableJsonOutput('result')
     logger.error('First error')
     logger.fatal('Failed to publish', new Error('E401'))
     const onExit = onceSpy.mock.calls[0][1] as (code: number) => void
@@ -126,7 +126,7 @@ describe('enableJsonOutput', () => {
       return chunk.length
     })
 
-    enableJsonOutput()
+    enableJsonOutput('result')
     const onExit = onceSpy.mock.calls[0][1] as (code: number) => void
     onExit(3)
 
@@ -135,12 +135,12 @@ describe('enableJsonOutput', () => {
   })
 
   describe('watch events', () => {
-    async function setup() {
+    async function setup(mode: 'result' | 'events' = 'events') {
       const onceSpy = vi.spyOn(process, 'once').mockImplementation(() => process)
       vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
       const { logger } = await import('../logger')
       const mod = await import('../json-output')
-      mod.enableJsonOutput()
+      mod.enableJsonOutput(mode)
       const processExit = onceSpy.mock.calls[0][1] as (code: number) => void
       const signalExit = onExitMock.mock.calls[0][0] as (code: number | null, signal: string | null) => void
       const lines = () => written.trim().split('\n').map(line => JSON.parse(line) as unknown)
@@ -154,7 +154,7 @@ describe('enableJsonOutput', () => {
     }
 
     it('should not print events outside watch mode', async () => {
-      const { emitJsonEvent, logger, signalExit } = await setup()
+      const { emitJsonEvent, logger, signalExit } = await setup('result')
 
       emitJsonEvent({ event: 'copied', package: 'a', file: 'index.js' })
       logger.warn('Dependencies changed')
@@ -164,8 +164,7 @@ describe('enableJsonOutput', () => {
     })
 
     it('should print one event per line, warnings included', async () => {
-      const { emitJsonEvent, enableJsonWatchEvents, logger, lines } = await setup()
-      enableJsonWatchEvents()
+      const { emitJsonEvent, logger, lines } = await setup()
 
       emitJsonEvent({
         event: 'ready',
@@ -189,8 +188,7 @@ describe('enableJsonOutput', () => {
     })
 
     it('should end with an exit event when stopped by a signal', async () => {
-      const { emitJsonEvent, enableJsonWatchEvents, lines, processExit, signalExit } = await setup()
-      enableJsonWatchEvents()
+      const { emitJsonEvent, lines, processExit, signalExit } = await setup()
 
       signalExit(null, 'SIGTERM')
       // Nothing after the exit event, even if the process emits 'exit' too
@@ -203,8 +201,7 @@ describe('enableJsonOutput', () => {
     })
 
     it('should wrap errors in an exit event', async () => {
-      const { enableJsonWatchEvents, logger, lines, processExit, signalExit } = await setup()
-      enableJsonWatchEvents()
+      const { logger, lines, processExit, signalExit } = await setup()
 
       logger.fatal('No `.seccorc` file found')
       processExit(1)
@@ -215,6 +212,21 @@ describe('enableJsonOutput', () => {
           event: 'exit',
           ok: false,
           error: { message: 'No `.seccorc` file found' },
+        },
+      ])
+    })
+
+    it('should report other signals as a failed exit', async () => {
+      const { lines, signalExit } = await setup()
+
+      signalExit(null, 'SIGHUP')
+
+      expect(lines()).toEqual([
+        {
+          event: 'exit',
+          signal: 'SIGHUP',
+          ok: false,
+          error: { message: 'secco was stopped by SIGHUP' },
         },
       ])
     })

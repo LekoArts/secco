@@ -29,6 +29,8 @@ describe('watch mode with --json', () => {
         event: 'ready',
         mode: 'copy',
         packages: ['say-hello-world'],
+        // index.mjs and package.json
+        copiedFiles: 2,
       })
       expect(events().some(e => e.event === 'copied')).toBe(false)
 

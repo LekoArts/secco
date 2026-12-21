@@ -73,11 +73,11 @@ Without `--scan-once`, secco prints one JSON object per line ([NDJSON](https://g
 
 | Event | When | Fields |
 | --- | --- | --- |
-| `ready` | The initial scan, install, and copies are done | `mode`, `packages`, `copiedFiles` (files copied so far) |
+| `ready` | The initial scan, install, and copies are done. Failures along the way come as `error` events before it | `mode`, `packages`, `copiedFiles` (files copied so far) |
 | `copied` | A changed file was copied after `ready` | `package`, `file` (path inside the package) |
-| `warning` | Something needs your attention, e.g. a package's dependencies changed and secco has to be restarted to install them | `message`, `hint` |
-| `error` | Something failed but secco keeps watching, e.g. a file couldn't be copied | `error` with `message` and `hint` |
-| `exit` | Always the last line | `ok`, plus `signal` when stopped with `SIGINT`/`SIGTERM`, or `error` when secco failed |
+| `warning` | Something needs your attention, e.g. a package's dependencies changed and secco has to be restarted to install them | `message`, optional `hint` |
+| `error` | Something failed but secco keeps watching, e.g. a file couldn't be copied or publishing to the local registry failed | `error` with `message` and optional `hint` |
+| `exit` | Always the last line | `ok`, `signal` when a signal stopped secco, and `error` when secco failed. Only `SIGINT`/`SIGTERM` count as `ok: true` |
 
 ```jsonl
 {"event":"ready","mode":"copy","packages":["my-lib"],"copiedFiles":12}

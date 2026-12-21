@@ -842,7 +842,7 @@ describe('watcher', () => {
           event: 'ready',
           mode: 'copy',
           packages: ['package-a'],
-          copiedFiles: expect.any(Number),
+          copiedFiles: 2,
         },
       ])
 
@@ -871,6 +871,60 @@ describe('watcher', () => {
           error: { message: 'Failed to copy `packages/package-a/index.js`: EACCES' },
         })
         expect(process.exit).not.toHaveBeenCalled()
+
+        // Still watching: the next change is copied
+        copyFileMock.mockImplementation(async () => {})
+        await callbacks.all('change', '/source/packages/package-a/index.js')
+        await vi.runAllTimersAsync()
+
+        expect(emitJsonEvent).toHaveBeenLastCalledWith({ event: 'copied', package: 'package-a', file: 'index.js' })
+      }
+      finally {
+        copyFileMock.mockImplementation(async () => {})
+        vi.useRealTimers()
+      }
+    })
+
+    it('should only get ready once every initial copy is done, even when one of them failed', async () => {
+      vi.useFakeTimers()
+
+      try {
+        // index.js keeps failing, slow.js finishes late, and late.js changes while the others are still copying
+        let finishSlow = () => {}
+        copyFileMock.mockImplementation(async (src: string) => {
+          if (src.endsWith('index.js'))
+            throw new Error('EACCES')
+          if (src.endsWith('slow.js'))
+            await new Promise<void>((resolve) => { finishSlow = resolve })
+        })
+
+        await watcher(mockSource, mockDestination, undefined, mockOptions)
+        const callbacks = captureCallbacks()
+        await callbacks.all('add', '/source/packages/package-a/index.js')
+        await callbacks.all('add', '/source/packages/package-a/slow.js')
+        await callbacks.ready()
+        await callbacks.all('add', '/source/packages/package-a/late.js')
+        // index.js exhausts its retries
+        await vi.runAllTimersAsync()
+
+        expect(emitJsonEvent).not.toHaveBeenCalled()
+
+        finishSlow()
+        await vi.runAllTimersAsync()
+
+        expect(vi.mocked(emitJsonEvent).mock.calls.map(([event]) => event)).toEqual([
+          {
+            event: 'error',
+            error: { message: '1 file copy failed: EACCES' },
+          },
+          {
+            event: 'ready',
+            mode: 'copy',
+            packages: ['package-a'],
+            copiedFiles: 2,
+          },
+        ])
+        expect(process.exit).not.toHaveBeenCalled()
       }
       finally {
         copyFileMock.mockImplementation(async () => {})
@@ -895,7 +949,7 @@ describe('watcher', () => {
           event: 'ready',
           mode: 'copy',
           packages: ['package-a'],
-          copiedFiles: expect.any(Number),
+          copiedFiles: 0,
         },
       ])
     })

@@ -12,20 +12,25 @@ export interface JsonSuccessResult {
   copiedFiles: number
 }
 
-export interface JsonErrorResult {
-  ok: false
-  error: {
-    message: string
-    hint?: string
-  }
-}
-
-export type JsonResult = JsonSuccessResult | JsonErrorResult
-
 export interface JsonErrorDetails {
   message: string
   hint?: string
 }
+
+export interface JsonErrorResult {
+  ok: false
+  error: JsonErrorDetails
+}
+
+export type JsonResult = JsonSuccessResult | JsonErrorResult
+
+/**
+ * `result`: one JSON result when the process exits (--scan-once). `events`: one event per line (watch mode)
+ */
+export type JsonOutputMode = 'result' | 'events'
+
+// Ctrl+C and SIGTERM are how watch mode is meant to be stopped, any other signal means something went wrong
+const EXPECTED_SIGNALS = new Set(['SIGINT', 'SIGTERM'])
 
 /**
  * Watch mode prints one of these per line (NDJSON) instead of a single result
@@ -36,7 +41,7 @@ export type JsonWatchEvent
     | ({ event: 'warning' } & JsonErrorDetails)
     | { event: 'error', error: JsonErrorDetails }
     | ({ event: 'exit' } & JsonResult)
-    | { event: 'exit', ok: true, signal: string }
+    | ({ event: 'exit', signal: string } & ({ ok: true } | JsonErrorResult))
 
 let isEnabled = false
 let isWatch = false
@@ -72,13 +77,20 @@ function toErrorDetails(text: string): JsonErrorDetails {
 
 /**
  * A synchronous write so the line isn't lost when process.exit() follows right after a log.
- * writeSync can write fewer bytes than asked (e.g. to a full pipe), so keep going until everything is out
+ * writeSync can write fewer bytes than asked, or none (EAGAIN) when a slow reader lets the pipe fill up, so keep going until everything is out
  */
 function writeLine(value: JsonResult | JsonWatchEvent) {
   const line = Buffer.from(`${JSON.stringify(value)}\n`)
   let written = 0
-  while (written < line.length)
-    written += writeSync(1, line, written)
+  while (written < line.length) {
+    try {
+      written += writeSync(1, line, written)
+    }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EAGAIN')
+        throw error
+    }
+  }
 }
 
 /**
@@ -117,12 +129,13 @@ export function isJsonOutput() {
 }
 
 /**
- * Move all logs to stderr and print exactly one JSON result line to stdout when the process exits
+ * Move all logs to stderr and print JSON to stdout: one result line when the process exits, or in `events` mode one event per line ending with an `exit` event
  */
-export function enableJsonOutput() {
+export function enableJsonOutput(mode: JsonOutputMode) {
   if (isEnabled)
     return
   isEnabled = true
+  isWatch = mode === 'events'
 
   logger.options.stdout = process.stderr
   logger.addReporter(errorCaptureReporter)
@@ -137,20 +150,20 @@ export function enableJsonOutput() {
       : result)
   })
 
-  // Stopping watch mode with Ctrl+C or SIGTERM is the normal way out, and Node doesn't emit 'exit' for it
+  // Node doesn't emit 'exit' when a signal stops the process, which is the normal way to stop watch mode
   onExit((_code, signal) => {
     if (!signal || !isWatch || hasExited)
       return
     hasExited = true
-    writeLine({ event: 'exit', ok: true, signal })
+    writeLine(EXPECTED_SIGNALS.has(signal)
+      ? { event: 'exit', signal, ok: true }
+      : {
+          event: 'exit',
+          signal,
+          ok: false,
+          error: { message: `secco was stopped by ${signal}` },
+        })
   })
-}
-
-/**
- * Switch from a single result to one event per line, for watch mode
- */
-export function enableJsonWatchEvents() {
-  isWatch = true
 }
 
 export function emitJsonEvent(event: JsonWatchEvent) {
