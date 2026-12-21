@@ -1,10 +1,10 @@
-import { getAddDependenciesCmd, getInstallCmd } from '../add-dependencies'
+import { getAddDependenciesCmd, getInstallCmd, isSupportedPackageManager } from '../add-dependencies'
 import { REGISTRY_URL } from '../verdaccio-config'
 
 const registryUrlFlag = `--registry=${REGISTRY_URL}`
 
 describe('getAddDependenciesCmd', () => {
-  it.each(['aube', 'nub'] as const)('rejects unsupported package manager %s', (name) => {
+  it.each(['aube', 'nub', 'deno'] as const)('rejects unsupported package manager %s', (name) => {
     expect(() => getAddDependenciesCmd({
       packages: ['package1'],
       pm: { name, command: name },
@@ -133,7 +133,7 @@ describe('getAddDependenciesCmd', () => {
 })
 
 describe('getInstallCmd', () => {
-  it.each(['aube', 'nub'] as const)('rejects unsupported package manager %s', (name) => {
+  it.each(['aube', 'nub', 'deno'] as const)('rejects unsupported package manager %s', (name) => {
     expect(() => getInstallCmd({
       pm: { name, command: name },
     }))
@@ -199,5 +199,15 @@ describe('getInstallCmd', () => {
       { env },
     ]
     expect(getInstallCmd({ pm, env })).toEqual(expectedCmd)
+  })
+})
+
+describe('isSupportedPackageManager', () => {
+  it.each(['npm', 'pnpm', 'yarn', 'bun'] as const)('supports %s', (name) => {
+    expect(isSupportedPackageManager({ name, command: name })).toBe(true)
+  })
+
+  it.each(['deno', 'aube', 'nub'] as const)('rejects %s', (name) => {
+    expect(isSupportedPackageManager({ name, command: name })).toBe(false)
   })
 })
