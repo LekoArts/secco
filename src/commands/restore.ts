@@ -1,6 +1,7 @@
 import type { PackageManager } from 'nypm'
 import type { PackageJson } from '../types'
 import { Buffer } from 'node:buffer'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import process from 'node:process'
 import { detectPackageManager } from 'nypm'
@@ -79,8 +80,8 @@ export async function restore(argv: RestoreArgs) {
     }
     else if (!fs.existsSync(path) || fs.readFileSync(path).toString('base64') !== original.data) {
       // Write privately and swap it in, so the file (it may contain registry credentials) never has looser permissions than recorded
-      const tmpPath = `${path}.secco-restore`
-      fs.writeFileSync(tmpPath, Buffer.from(original.data, 'base64'), { mode: 0o600 })
+      const tmpPath = `${path}.secco-restore-${randomUUID()}`
+      fs.writeFileSync(tmpPath, Buffer.from(original.data, 'base64'), { mode: 0o600, flag: 'wx' })
       fs.chmodSync(tmpPath, original.mode)
       fs.renameSync(tmpPath, path)
       logger.log(`Restored \`${relative(cwd, path)}\``)
