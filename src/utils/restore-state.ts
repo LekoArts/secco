@@ -1,6 +1,7 @@
+import type { Buffer } from 'node:buffer'
 import type { PackageManager } from 'nypm'
 import type { PackageJson } from '../types'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { homedir } from 'node:os'
 import process from 'node:process'
@@ -144,15 +145,19 @@ export function recordRestoreState({ cwd, manifestPaths, packages, recordUnliste
   // Lockfiles and .yarnrc.yml can hold registry credentials, so keep the state private. Write atomically so an interrupted run can't leave half a state behind
   const statePath = getRestoreStatePath(cwd)
   fs.mkdirSync(dirname(statePath), { recursive: true, mode: 0o700 })
-  const tempPath = `${statePath}.${process.pid}.tmp`
-  fs.writeFileSync(tempPath, JSON.stringify(state, null, 2), { mode: 0o600 })
-  fs.renameSync(tempPath, statePath)
+  writeFileAtomically(statePath, JSON.stringify(state, null, 2), 0o600)
 }
 
 /**
- * Delete the states of destinations that were deleted (e.g. temporary directories), so they don't pile up in the cache.
- * A state that can't be read is left alone, it might still be someone's only way back. So is a destination whose parent directory is missing too, it might be on an unmounted drive.
+ * Write to a new private temp file and rename it into place: readers never see half a file, and the content never has looser permissions than `mode`
  */
+export function writeFileAtomically(path: string, data: string | Buffer, mode: number) {
+  const tempPath = `${path}.${CLI_NAME}-${randomUUID()}`
+  fs.writeFileSync(tempPath, data, { mode: 0o600, flag: 'wx' })
+  fs.chmodSync(tempPath, mode)
+  fs.renameSync(tempPath, path)
+}
+
 function isMissing(path: string) {
   try {
     fs.statSync(path)
@@ -163,6 +168,10 @@ function isMissing(path: string) {
   }
 }
 
+/**
+ * Delete the states of destinations that were deleted (e.g. temporary directories), so they don't pile up in the cache.
+ * A state that can't be read is left alone, it might still be someone's only way back. So is a destination whose parent directory is missing too, it might be on an unmounted drive.
+ */
 function pruneRestoreStates() {
   const stateDir = dirname(getRestoreStatePath(''))
   if (!fs.existsSync(stateDir))

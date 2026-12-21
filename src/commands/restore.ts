@@ -1,7 +1,6 @@
 import type { PackageManager } from 'nypm'
 import type { PackageJson } from '../types'
 import { Buffer } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import process from 'node:process'
 import { detectPackageManager } from 'nypm'
@@ -10,7 +9,7 @@ import { CLI_NAME } from '../constants'
 import { isTruthy } from '../utils/is-truthy'
 import { logger } from '../utils/logger'
 import { promisifiedSpawn, setDefaultSpawnStdio } from '../utils/promisified-spawn'
-import { getRestoreStatePath, isYarnBerry, readRestoreState, restoreManifestDeps } from '../utils/restore-state'
+import { getRestoreStatePath, isYarnBerry, readRestoreState, restoreManifestDeps, writeFileAtomically } from '../utils/restore-state'
 
 interface RestoreArgs {
   verbose?: boolean
@@ -79,11 +78,8 @@ export async function restore(argv: RestoreArgs) {
       }
     }
     else if (!fs.existsSync(path) || fs.readFileSync(path).toString('base64') !== original.data) {
-      // Write privately and swap it in, so the file (it may contain registry credentials) never has looser permissions than recorded
-      const tmpPath = `${path}.secco-restore-${randomUUID()}`
-      fs.writeFileSync(tmpPath, Buffer.from(original.data, 'base64'), { mode: 0o600, flag: 'wx' })
-      fs.chmodSync(tmpPath, original.mode)
-      fs.renameSync(tmpPath, path)
+      // The file can hold registry credentials
+      writeFileAtomically(path, Buffer.from(original.data, 'base64'), original.mode)
       logger.log(`Restored \`${relative(cwd, path)}\``)
     }
   }
