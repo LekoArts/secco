@@ -48,4 +48,8 @@ secco restore
 
 It sets only those dependency versions back to what they were before secco's first install (any other edits you made to `package.json` stay), restores the lockfile and `.yarnrc.yml`, and reinstalls so `node_modules` uses the published packages again.
 
+:::caution
+The lockfile and `.yarnrc.yml` are restored as whole files: edits you made to them after secco's first install are discarded, and if one of them didn't exist before, it's deleted. The reinstall then updates the lockfile for any dependencies you changed in `package.json` in the meantime.
+:::
+
 secco remembers the original state in your cache directory (`$XDG_CACHE_HOME/secco` or `~/.cache/secco`), so run `secco restore` from the same directory you ran `secco` in. If there's nothing to restore, it says so and exits successfully.

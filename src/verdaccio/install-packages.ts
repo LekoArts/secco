@@ -8,7 +8,7 @@ import { join } from 'pathe'
 import { getAbsolutePathsForDestinationPackages } from '../utils/initial-setup'
 import { logger } from '../utils/logger'
 import { promisifiedSpawn } from '../utils/promisified-spawn'
-import { getRestoreFiles, recordRestoreState } from '../utils/restore-state'
+import { getRestoreFiles, isYarnBerry, recordRestoreState } from '../utils/restore-state'
 import { setNpmTagInDeps } from '../utils/set-npm-tag-in-deps'
 import { getAddDependenciesCmd, getInstallCmd } from './add-dependencies'
 import { REGISTRY_URL } from './verdaccio-config'
@@ -21,7 +21,7 @@ interface InstallPackagesArgs {
 
 export async function installPackages({ newlyPublishedPackageVersions, packagesToInstall, destination }: InstallPackagesArgs) {
   const { pm, hasWorkspaces } = destination
-  const { name, majorVersion } = pm
+  const { name } = pm
 
   const listOfPackagesToInstall = packagesToInstall.map(p => ` - ${p}`).join('\n')
   logger.log(`Installing packages from local registry:\n${listOfPackagesToInstall}`)
@@ -37,14 +37,15 @@ export async function installPackages({ newlyPublishedPackageVersions, packagesT
           join(cwd, 'package.json'),
         ],
     packages: packagesToInstall,
+    // `<pm> add` can add a package that wasn't listed. With workspaces secco only rewrites existing entries, so it doesn't touch the others
+    recordUnlisted: !hasWorkspaces,
     files: getRestoreFiles(pm),
   })
 
   let externalRegistry = false
   let env: NodeJS.ProcessEnv = {}
 
-  // Yarn Berry
-  if (name === 'yarn' && (majorVersion === '3' || majorVersion === '4')) {
+  if (isYarnBerry(pm)) {
     externalRegistry = true
 
     await execa`yarn config set npmRegistryServer ${REGISTRY_URL}`

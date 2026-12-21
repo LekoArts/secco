@@ -135,6 +135,24 @@ describe('restoreManifestDeps', () => {
     expect(manifest).toEqual(current)
   })
 
+  it('does not bring back an entry the user removed', () => {
+    const { manifest } = restoreManifestDeps({
+      current: {
+        dependencies: { 'pkg-a': SECCO },
+      },
+      original: {
+        fields: ['dependencies', 'peerDependencies'],
+        packages: {
+          'pkg-a': { dependencies: '^1.0.0', peerDependencies: '^1.0.0' },
+        },
+      },
+    })
+
+    expect(manifest).toEqual({
+      dependencies: { 'pkg-a': '^1.0.0' },
+    })
+  })
+
   it('does not mutate its input', () => {
     const current = {
       dependencies: { 'pkg-a': SECCO },
@@ -200,6 +218,7 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [manifestPath],
       packages: ['pkg-a', 'pkg-b'],
+      recordUnlisted: true,
       files: ['yarn.lock', '.yarnrc.yml'],
     })
 
@@ -212,8 +231,59 @@ describe('recordRestoreState', () => {
       },
     })
     expect(state.files).toEqual({
-      [join(cwd, 'yarn.lock')]: base64('lock v1'),
+      [join(cwd, 'yarn.lock')]: {
+        data: base64('lock v1'),
+        mode: fs.statSync(join(cwd, 'yarn.lock')).mode & 0o777,
+      },
       [join(cwd, '.yarnrc.yml')]: null,
+    })
+  })
+
+  it('only records listed packages per workspace when unlisted ones are not touched', () => {
+    const workspaceB = join(cwd, 'b.json')
+    writeManifest({
+      dependencies: { 'pkg-a': '^1.0.0' },
+    })
+    fs.writeFileSync(workspaceB, JSON.stringify({
+      dependencies: { 'pkg-b': '^1.0.0' },
+    }))
+    recordRestoreState({
+      cwd,
+      manifestPaths: [manifestPath, workspaceB],
+      packages: ['pkg-a', 'pkg-b'],
+      recordUnlisted: false,
+      files: [],
+    })
+
+    // The user later adds pkg-a to workspace B, and a second run rewrites it
+    fs.writeFileSync(workspaceB, JSON.stringify({
+      dependencies: { 'pkg-b': '^1.0.0', 'pkg-a': '^1.2.0' },
+    }))
+    recordRestoreState({
+      cwd,
+      manifestPaths: [manifestPath, workspaceB],
+      packages: ['pkg-a', 'pkg-b'],
+      recordUnlisted: false,
+      files: [],
+    })
+
+    const state = readRestoreState(cwd)!
+    expect(state.manifests[manifestPath]!.packages).toEqual({
+      'pkg-a': { dependencies: '^1.0.0' },
+    })
+    expect(state.manifests[workspaceB]!.packages).toEqual({
+      'pkg-b': { dependencies: '^1.0.0' },
+      'pkg-a': { dependencies: '^1.2.0' },
+    })
+
+    const { manifest } = restoreManifestDeps({
+      current: {
+        dependencies: { 'pkg-b': SECCO, 'pkg-a': SECCO },
+      },
+      original: state.manifests[workspaceB]!,
+    })
+    expect(manifest).toEqual({
+      dependencies: { 'pkg-b': '^1.0.0', 'pkg-a': '^1.2.0' },
     })
   })
 
@@ -223,6 +293,7 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [manifestPath],
       packages: ['pkg-a'],
+      recordUnlisted: true,
       files: [],
     })
 
@@ -240,6 +311,7 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [manifestPath],
       packages: ['pkg-a'],
+      recordUnlisted: true,
       files: ['yarn.lock'],
     })
 
@@ -252,6 +324,7 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [manifestPath],
       packages: ['pkg-a', 'pkg-b'],
+      recordUnlisted: true,
       files: ['yarn.lock'],
     })
 
@@ -260,7 +333,7 @@ describe('recordRestoreState', () => {
       'pkg-a': { dependencies: '^1.0.0' },
       'pkg-b': { dependencies: '^2.0.0' },
     })
-    expect(state.files[join(cwd, 'yarn.lock')]).toBe(base64('original lock'))
+    expect(state.files[join(cwd, 'yarn.lock')]?.data).toBe(base64('original lock'))
 
     // Restoring after the second run puts back both user-chosen ranges
     const { manifest } = restoreManifestDeps({
@@ -274,12 +347,33 @@ describe('recordRestoreState', () => {
     })
   })
 
+  it('keeps the state of a destination whose parent is missing (e.g. unmounted drive)', () => {
+    const unmounted = join(cwd, 'volume', 'app')
+    recordRestoreState({
+      cwd: unmounted,
+      manifestPaths: [],
+      packages: ['pkg-a'],
+      recordUnlisted: true,
+      files: [],
+    })
+    recordRestoreState({
+      cwd,
+      manifestPaths: [],
+      packages: ['pkg-a'],
+      recordUnlisted: true,
+      files: [],
+    })
+
+    expect(fs.existsSync(getRestoreStatePath(unmounted))).toBe(true)
+  })
+
   it('drops the states of destinations that no longer exist and keeps unreadable ones', () => {
     const gone = fs.mkdtempSync(join(tmpdir(), 'secco-gone-'))
     recordRestoreState({
       cwd: gone,
       manifestPaths: [],
       packages: ['pkg-a'],
+      recordUnlisted: true,
       files: [],
     })
     fs.rmSync(gone, { recursive: true })
@@ -291,6 +385,7 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [],
       packages: ['pkg-a'],
+      recordUnlisted: true,
       files: [],
     })
 

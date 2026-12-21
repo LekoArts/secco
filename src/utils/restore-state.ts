@@ -21,6 +21,10 @@ export function getRestoreStatePath(cwd: string) {
  * Files the package manager may create or change while installing from the local registry.
  * For Yarn Berry, `.yarnrc.yml` holds the registry settings that secco sets with `yarn config set`.
  */
+export function isYarnBerry(pm: Pick<PackageManager, 'name' | 'majorVersion'>) {
+  return pm.name === 'yarn' && (pm.majorVersion === '3' || pm.majorVersion === '4')
+}
+
 export function getRestoreFiles(pm: PackageManager) {
   switch (pm.name) {
     case 'npm':
@@ -28,9 +32,9 @@ export function getRestoreFiles(pm: PackageManager) {
     case 'pnpm':
       return ['pnpm-lock.yaml']
     case 'yarn':
-      return pm.majorVersion === '1'
-        ? ['yarn.lock']
-        : ['yarn.lock', '.yarnrc.yml']
+      return isYarnBerry(pm)
+        ? ['yarn.lock', '.yarnrc.yml']
+        : ['yarn.lock']
     case 'bun':
       return ['bun.lock', 'bun.lockb']
     default:
@@ -57,13 +61,18 @@ export interface ManifestState {
   packages: Record<string, OriginalEntries>
 }
 
+export interface RecordedFile {
+  data: string
+  mode: number
+}
+
 export interface RestoreState {
   /** The destination, used to drop states of destinations that no longer exist */
   cwd: string
   /** Absolute path of a package.json → what secco needs to put back */
   manifests: Record<string, ManifestState>
-  /** Absolute path → base64 contents before secco's first install (`bun.lockb` is binary), `null` if the file didn't exist */
-  files: Record<string, string | null>
+  /** Absolute path → contents (base64, `bun.lockb` is binary) and mode before secco's first install, `null` if the file didn't exist */
+  files: Record<string, RecordedFile | null>
 }
 
 export function readRestoreState(cwd: string): RestoreState | null {
@@ -77,6 +86,8 @@ interface RecordRestoreStateArgs {
   cwd: string
   manifestPaths: Array<string>
   packages: Array<string>
+  /** Also record packages the manifest doesn't list, for installs that can add them */
+  recordUnlisted: boolean
   files: Array<string>
 }
 
@@ -85,7 +96,7 @@ interface RecordRestoreStateArgs {
  * Entries that are already recorded are kept: after an earlier run they contain secco's temporary versions, not the originals.
  * Packages that a later run installs for the first time are recorded then, so dependencies the user changed between runs are kept.
  */
-export function recordRestoreState({ cwd, manifestPaths, packages, files }: RecordRestoreStateArgs) {
+export function recordRestoreState({ cwd, manifestPaths, packages, recordUnlisted, files }: RecordRestoreStateArgs) {
   pruneRestoreStates()
   const state: RestoreState = readRestoreState(cwd) ?? {
     cwd,
@@ -113,7 +124,8 @@ export function recordRestoreState({ cwd, manifestPaths, packages, files }: Reco
         if (spec !== undefined)
           entries[field] = spec
       }
-      manifestState.packages[name] = entries
+      if (recordUnlisted || Object.keys(entries).length > 0)
+        manifestState.packages[name] = entries
     }
   }
 
@@ -121,7 +133,10 @@ export function recordRestoreState({ cwd, manifestPaths, packages, files }: Reco
     const path = join(cwd, file)
     if (!(path in state.files)) {
       state.files[path] = fs.existsSync(path)
-        ? fs.readFileSync(path).toString('base64')
+        ? {
+            data: fs.readFileSync(path).toString('base64'),
+            mode: fs.statSync(path).mode & 0o777,
+          }
         : null
     }
   }
@@ -136,7 +151,7 @@ export function recordRestoreState({ cwd, manifestPaths, packages, files }: Reco
 
 /**
  * Delete the states of destinations that were deleted (e.g. temporary directories), so they don't pile up in the cache.
- * A state that can't be read is left alone, it might still be someone's only way back.
+ * A state that can't be read is left alone, it might still be someone's only way back. So is a destination whose parent directory is missing too, it might be on an unmounted drive.
  */
 function pruneRestoreStates() {
   const stateDir = dirname(getRestoreStatePath(''))
@@ -150,7 +165,7 @@ function pruneRestoreStates() {
     const path = join(stateDir, file)
     try {
       const { cwd } = JSON.parse(fs.readFileSync(path, 'utf8')) as RestoreState
-      if (typeof cwd === 'string' && !fs.existsSync(cwd))
+      if (typeof cwd === 'string' && !fs.existsSync(cwd) && fs.existsSync(dirname(cwd)))
         fs.rmSync(path)
     }
     catch {}
@@ -191,8 +206,11 @@ export function restoreManifestDeps({ current, original }: { current: PackageJso
         manifest[field] = rest
     }
 
-    // `npm install <pkg>` can move a package between fields, so put it back where it was
-    for (const field of DEPENDENCY_FIELDS) {
+    // `npm install <pkg>` can move a package to another field. Only then put back the entries that went missing, otherwise the user removed them
+    const moved = seccoFields.some(field => entries[field] === undefined)
+    for (const field of moved
+      ? DEPENDENCY_FIELDS
+      : []) {
       const originalSpec = entries[field]
       if (originalSpec !== undefined && manifest[field]?.[name] === undefined)
         manifest[field] = { ...manifest[field], [name]: originalSpec }

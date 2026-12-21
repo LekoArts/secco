@@ -9,7 +9,7 @@ import { CLI_NAME } from '../constants'
 import { isTruthy } from '../utils/is-truthy'
 import { logger } from '../utils/logger'
 import { promisifiedSpawn, setDefaultSpawnStdio } from '../utils/promisified-spawn'
-import { getRestoreStatePath, readRestoreState, restoreManifestDeps } from '../utils/restore-state'
+import { getRestoreStatePath, isYarnBerry, readRestoreState, restoreManifestDeps } from '../utils/restore-state'
 
 interface RestoreArgs {
   verbose?: boolean
@@ -19,7 +19,7 @@ function getReinstallArgs(pm: PackageManager) {
   // The restored lockfile can lag behind manifest edits made since, so let the package manager update it
   if (pm.name === 'pnpm')
     return ['install', '--no-frozen-lockfile']
-  if (pm.name === 'yarn' && pm.majorVersion !== '1')
+  if (isYarnBerry(pm))
     return ['install', '--no-immutable']
   return ['install']
 }
@@ -70,15 +70,15 @@ export async function restore(argv: RestoreArgs) {
     }
   }
 
-  for (const [path, originalContent] of Object.entries(state.files)) {
-    if (originalContent === null) {
+  for (const [path, original] of Object.entries(state.files)) {
+    if (original === null) {
       if (fs.existsSync(path)) {
         fs.rmSync(path)
         logger.log(`Removed \`${relative(cwd, path)}\``)
       }
     }
-    else if (!fs.existsSync(path) || fs.readFileSync(path).toString('base64') !== originalContent) {
-      fs.writeFileSync(path, Buffer.from(originalContent, 'base64'))
+    else if (!fs.existsSync(path) || fs.readFileSync(path).toString('base64') !== original.data) {
+      fs.writeFileSync(path, Buffer.from(original.data, 'base64'), { mode: original.mode })
       logger.log(`Restored \`${relative(cwd, path)}\``)
     }
   }
