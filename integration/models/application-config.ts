@@ -12,7 +12,7 @@ export const USER_NPMRC = '//localhost:4873/:_authToken="user-token"\n'
 
 export type ApplicationConfig = ReturnType<typeof applicationConfig>
 
-type PackageManagerName = 'npm' | 'pnpm' | 'yarn' | 'bun'
+type PackageManagerName = 'npm' | 'pnpm' | 'yarn' | 'bun' | 'deno'
 
 export function applicationConfig() {
   let name = ''

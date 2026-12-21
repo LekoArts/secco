@@ -2,6 +2,7 @@ import type { Server } from 'node:http'
 import type { Destination, PackageNamesToFilePath, Source } from '../types'
 import { randomUUID } from 'node:crypto'
 import { availableParallelism } from 'node:os'
+import process from 'node:process'
 import { customAlphabet } from 'nanoid/non-secure'
 import { CLI_NAME } from '../constants'
 import { readPackageVersions } from '../utils/adjust-package-json'
@@ -10,6 +11,7 @@ import { isJsonOutput } from '../utils/json-output'
 import { logger } from '../utils/logger'
 import { mapConcurrent } from '../utils/map-concurrent'
 import { intersection } from '../utils/underscore'
+import { isSupportedPackageManager } from './add-dependencies'
 import { registerCleanupTask } from './cleanup-tasks'
 import { installPackages } from './install-packages'
 import { publishPackage } from './publish-package'
@@ -157,6 +159,12 @@ export interface PublishPackagesAndInstallArgs {
 }
 
 export async function publishPackagesAndInstall({ packageNamesToFilePath, ignorePackageJsonChanges, packagesToPublish, source, destination }: PublishPackagesAndInstallArgs) {
+  // Check before publishing anything, so an unsupported destination doesn't leave half-adjusted manifests behind
+  if (!isSupportedPackageManager(destination.pm)) {
+    logger.fatal(`${CLI_NAME} can't install packages with ${destination.pm.name}. Installing through the local registry supports npm, pnpm, Yarn and Bun.`)
+    process.exit(1)
+  }
+
   await startVerdaccio()
   const authToken = await getAuthToken()
 

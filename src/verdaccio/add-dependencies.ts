@@ -20,8 +20,6 @@ const addMap: Partial<Record<PackageManagerName, 'install' | 'add'>> = {
   pnpm: 'add',
   yarn: 'add',
   bun: 'add',
-  // TODO: Add proper support for Deno
-  deno: 'add',
 }
 
 // Bun caches registry manifests for a few minutes, so it wouldn't see the versions secco just published. This only skips the manifest cache, package tarballs are still cached.
@@ -36,12 +34,14 @@ const exactMap: Partial<Record<PackageManagerName, '--save-exact' | '--exact'>> 
   pnpm: '--save-exact',
   yarn: '--exact',
   bun: '--exact',
-  // TODO: There doesn't seem to be an --exact flag in Deno
-  deno: '--exact',
+}
+
+export function isSupportedPackageManager(pm: PackageManager) {
+  return Boolean(addMap[pm.name] && exactMap[pm.name])
 }
 
 export function getAddDependenciesCmd({ packages, pm, externalRegistry = false, env = {} }: GetAddDependenciesCmdArgs) {
-  if (!addMap[pm.name] || !exactMap[pm.name]) {
+  if (!isSupportedPackageManager(pm)) {
     throw new Error(`Unsupported package manager: ${pm.name}`)
   }
 
@@ -66,7 +66,7 @@ export function getAddDependenciesCmd({ packages, pm, externalRegistry = false, 
 }
 
 export function getInstallCmd({ pm, externalRegistry = false, env = {} }: GetInstallCmdArgs) {
-  if (!addMap[pm.name]) {
+  if (!isSupportedPackageManager(pm)) {
     throw new Error(`Unsupported package manager: ${pm.name}`)
   }
 

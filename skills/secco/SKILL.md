@@ -57,6 +57,7 @@ Common errors and fixes:
 | `Couldn't find package.json in <path>` | The source path is wrong; point it at the library's root |
 | `No package.json found` | You're not in the destination directory |
 | `Failed to detect package manager` | Add a `packageManager` field or a lockfile to the destination |
+| `can't install packages with deno` | secco only installs with npm, pnpm, Yarn or Bun; tell the user instead of working around it |
 
 For the full result shapes, all flags, and environment variables, see [reference.md](reference.md).
 

@@ -333,8 +333,7 @@ export async function watcher(source: Source, destination: Destination, packages
 
         if (didDepsChange) {
           if (isInitialScan) {
-            // TODO(feature): Handle case where dependency change happens (e.g. added or removed package) during 'watch' mode.
-            // secco currently doesn't handle this case. It will only pick those changes up during its initial scan.
+            // Dependency changes are only installed during the initial scan. In watch mode secco asks for a restart instead.
 
             // At this stage secco knows which dependency changed. But now it needs to figure out which packages it needs to publish. If e.g. package-b changed (but package-a depends on it), then both package-a and package-b need to be published and installed.
 
