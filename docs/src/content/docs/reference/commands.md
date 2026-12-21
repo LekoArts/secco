@@ -37,3 +37,15 @@ secco packages ars aurea
 ```
 
 You need to use the exact package names, things like regexp or glob patterns are not supported.
+
+## `secco restore`
+
+When secco installs a package through its local registry, it changes your destination: dependencies in `package.json` point at a temporary `<version>-secco-<postfix>` version, the lockfile follows, and with Yarn Berry secco also changes `.yarnrc.yml`. Run `secco restore` inside the destination when you're done testing to undo that:
+
+```shell
+secco restore
+```
+
+It sets only those dependency versions back to what they were before secco's first install (any other edits you made to `package.json` stay), restores the lockfile and `.yarnrc.yml`, and reinstalls so `node_modules` uses the published packages again.
+
+secco remembers the original state in your cache directory (`$XDG_CACHE_HOME/secco` or `~/.cache/secco`), so run `secco restore` from the same directory you ran `secco` in. If there's nothing to restore, it says so and exits successfully.

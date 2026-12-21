@@ -6,6 +6,7 @@ import process from 'node:process'
 import yargs from 'yargs'
 import { hideBin, Parser } from 'yargs/helpers'
 import { initialize } from './commands/init'
+import { restore } from './commands/restore'
 import { CLI_NAME, CONFIG_FILE_NAME } from './constants'
 import { main } from './main'
 import { enableJsonOutput } from './utils/json-output'
@@ -83,6 +84,18 @@ See the available commands:
       return initialize(argv)
     },
   )
+  .command(
+    'restore',
+    'Undo the changes from installing through the local registry',
+    () => {},
+    (argv: ArgumentsCamelCase<CliArguments>) => {
+      if (argv.json) {
+        logger.fatal(`The --json flag isn't supported by \`${CLI_NAME} restore\`.`)
+        process.exit(1)
+      }
+      return restore(argv)
+    },
+  )
   .option('scan-once', {
     alias: 's',
     type: 'boolean',
@@ -112,6 +125,7 @@ See the available commands:
     ['$0 --scan-once', 'Copy once and exit, e.g. in CI or scripts'],
     ['$0 --scan-once --json', 'Copy once and print a machine-readable result, e.g. for coding agents'],
     ['$0 packages ars aurea', 'Copy specified packages from source to destination'],
+    ['$0 restore', 'Go back to the published packages after secco installed from its local registry'],
     ['$0 init --source=/absolute/path --yes', 'Create a .seccorc file in the current dir with the provided source path without any prompts'],
   ])
   .epilogue(`Environment variables:
