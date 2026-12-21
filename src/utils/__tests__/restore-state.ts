@@ -2,76 +2,92 @@ import { Buffer } from 'node:buffer'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'pathe'
-import { getRestoreStatePath, readRestoreState, recordRestoreState, restoreManifestDeps } from '../restore-state'
+import { getRestoreFiles, getRestoreStatePath, isSeccoVersion, readRestoreState, recordRestoreState, restoreManifestDeps } from '../restore-state'
+
+const SECCO = '1.0.0-secco-1797858787051-klt8'
+
+describe('isSeccoVersion', () => {
+  it.each([SECCO, '0.0.2-beta.1-secco-1797858787051-a1b2'])('matches %s', (spec) => {
+    expect(isSeccoVersion(spec)).toBe(true)
+  })
+
+  it.each([
+    '^1.0.0',
+    'file:../my-secco-fork',
+    'github:me/lib-secco-1-x',
+    'workspace:*',
+    undefined,
+  ])('does not match %s', (spec) => {
+    expect(isSeccoVersion(spec)).toBe(false)
+  })
+})
 
 describe('restoreManifestDeps', () => {
-  it('puts back the original range of a package on a secco version', () => {
+  it('puts back the original range and keeps other edits', () => {
     const { changed, manifest } = restoreManifestDeps({
       current: {
-        dependencies: { 'pkg-a': '1.0.0-secco-123-abc', 'other': '^2.0.0' },
+        name: 'app',
+        private: true,
+        dependencies: { 'pkg-a': SECCO, 'other': '^2.0.0' },
       },
       original: {
-        dependencies: { 'pkg-a': '^1.0.0', 'other': '^1.0.0' },
+        fields: ['dependencies'],
+        packages: {
+          'pkg-a': { dependencies: '^1.0.0' },
+        },
       },
-      packages: ['pkg-a'],
     })
 
     expect(changed).toBe(true)
-    // `other` was changed by the user afterwards and stays
     expect(manifest).toEqual({
+      name: 'app',
+      private: true,
       dependencies: { 'pkg-a': '^1.0.0', 'other': '^2.0.0' },
     })
   })
 
-  it('keeps edits outside of dependencies', () => {
+  it('removes a package that secco added and a field that only secco created', () => {
     const { manifest } = restoreManifestDeps({
       current: {
-        name: 'app',
-        private: true,
-        dependencies: { 'pkg-a': '1.0.0-secco-123-abc' },
-      },
-      original: {
-        name: 'app',
-        dependencies: { 'pkg-a': '^1.0.0' },
-      },
-      packages: ['pkg-a'],
-    })
-
-    expect(manifest).toEqual({
-      name: 'app',
-      private: true,
-      dependencies: { 'pkg-a': '^1.0.0' },
-    })
-  })
-
-  it('removes a package that secco added', () => {
-    const { changed, manifest } = restoreManifestDeps({
-      current: {
-        dependencies: { 'pkg-a': '1.0.0-secco-123-abc' },
-        devDependencies: { 'vitest': '^5.0.0', 'pkg-b': '2.0.0-secco-123-abc' },
-      },
-      original: {
+        dependencies: { 'pkg-a': SECCO },
         devDependencies: { vitest: '^5.0.0' },
       },
-      packages: ['pkg-a', 'pkg-b'],
+      original: {
+        fields: ['devDependencies'],
+        packages: { 'pkg-a': {} },
+      },
     })
 
-    expect(changed).toBe(true)
     expect(manifest).toEqual({
       devDependencies: { vitest: '^5.0.0' },
     })
   })
 
+  it('keeps an empty field that existed before', () => {
+    const { manifest } = restoreManifestDeps({
+      current: {
+        dependencies: { 'pkg-a': SECCO },
+      },
+      original: {
+        fields: ['dependencies'],
+        packages: { 'pkg-a': {} },
+      },
+    })
+
+    expect(manifest).toEqual({ dependencies: {} })
+  })
+
   it('moves a package back to its original field', () => {
     const { manifest } = restoreManifestDeps({
       current: {
-        dependencies: { 'pkg-a': '1.0.0-secco-123-abc' },
+        dependencies: { 'pkg-a': SECCO },
       },
       original: {
-        dependencies: {},
-        devDependencies: { 'pkg-a': '^1.0.0' },
+        fields: ['dependencies', 'devDependencies'],
+        packages: {
+          'pkg-a': { devDependencies: '^1.0.0' },
+        },
       },
-      packages: ['pkg-a'],
     })
 
     expect(manifest).toEqual({
@@ -80,16 +96,39 @@ describe('restoreManifestDeps', () => {
     })
   })
 
+  it('only touches the fields that point at a secco version', () => {
+    const { manifest } = restoreManifestDeps({
+      current: {
+        dependencies: { 'pkg-a': SECCO },
+        peerDependencies: { 'pkg-a': '^3.0.0' },
+      },
+      original: {
+        fields: ['dependencies', 'peerDependencies'],
+        packages: {
+          'pkg-a': { dependencies: '^1.0.0', peerDependencies: '^1.0.0' },
+        },
+      },
+    })
+
+    // The user changed the peer range after the run
+    expect(manifest).toEqual({
+      dependencies: { 'pkg-a': '^1.0.0' },
+      peerDependencies: { 'pkg-a': '^3.0.0' },
+    })
+  })
+
   it('leaves a package alone once the user moved it off the secco version', () => {
     const current = {
-      dependencies: { 'pkg-a': '^3.0.0' },
+      dependencies: { 'pkg-a': 'file:../my-secco-fork' },
     }
     const { changed, manifest } = restoreManifestDeps({
       current,
       original: {
-        dependencies: { 'pkg-a': '^1.0.0' },
+        fields: ['dependencies'],
+        packages: {
+          'pkg-a': { dependencies: '^1.0.0' },
+        },
       },
-      packages: ['pkg-a'],
     })
 
     expect(changed).toBe(false)
@@ -98,29 +137,46 @@ describe('restoreManifestDeps', () => {
 
   it('does not mutate its input', () => {
     const current = {
-      dependencies: { 'pkg-a': '1.0.0-secco-123-abc' },
+      dependencies: { 'pkg-a': SECCO },
     }
     restoreManifestDeps({
       current,
       original: {
-        dependencies: { 'pkg-a': '^1.0.0' },
+        fields: ['dependencies'],
+        packages: {
+          'pkg-a': { dependencies: '^1.0.0' },
+        },
       },
-      packages: ['pkg-a'],
     })
 
     expect(current).toEqual({
-      dependencies: { 'pkg-a': '1.0.0-secco-123-abc' },
+      dependencies: { 'pkg-a': SECCO },
     })
+  })
+})
+
+describe('getRestoreFiles', () => {
+  it('only covers the files of the package manager in use', () => {
+    expect(getRestoreFiles({ name: 'npm', command: 'npm' })).toEqual(['package-lock.json', 'npm-shrinkwrap.json'])
+    expect(getRestoreFiles({ name: 'pnpm', command: 'pnpm' })).toEqual(['pnpm-lock.yaml'])
+    expect(getRestoreFiles({ name: 'yarn', command: 'yarn', majorVersion: '1' })).toEqual(['yarn.lock'])
+    expect(getRestoreFiles({ name: 'yarn', command: 'yarn', majorVersion: '4' })).toEqual(['yarn.lock', '.yarnrc.yml'])
+    expect(getRestoreFiles({ name: 'bun', command: 'bun' })).toEqual(['bun.lock', 'bun.lockb'])
   })
 })
 
 describe('recordRestoreState', () => {
   let cwd: string
   let cacheDir: string
+  let manifestPath: string
+
+  const base64 = (text: string) => Buffer.from(text).toString('base64')
+  const writeManifest = (manifest: Record<string, unknown>) => fs.writeFileSync(manifestPath, JSON.stringify(manifest))
 
   beforeEach(() => {
     cwd = fs.mkdtempSync(join(tmpdir(), 'secco-restore-'))
     cacheDir = fs.mkdtempSync(join(tmpdir(), 'secco-cache-'))
+    manifestPath = join(cwd, 'package.json')
     vi.stubEnv('XDG_CACHE_HOME', cacheDir)
   })
 
@@ -130,87 +186,117 @@ describe('recordRestoreState', () => {
     fs.rmSync(cacheDir, { recursive: true, force: true })
   })
 
-  const base64 = (text: string) => Buffer.from(text).toString('base64')
-
   it('returns null without a recorded state', () => {
     expect(readRestoreState(cwd)).toBeNull()
   })
 
-  it('records manifests, lockfiles and files that do not exist yet', () => {
-    const manifestPath = join(cwd, 'package.json')
-    fs.writeFileSync(manifestPath, '{"dependencies":{"pkg-a":"^1.0.0"}}')
-    fs.writeFileSync(join(cwd, 'package-lock.json'), 'lock v1')
-
-    recordRestoreState({
-      cwd,
-      manifestPaths: [manifestPath],
-      packages: ['pkg-a'],
+  it('records package entries, existing fields and files that do not exist yet', () => {
+    writeManifest({
+      dependencies: { 'pkg-a': '^1.0.0' },
     })
+    fs.writeFileSync(join(cwd, 'yarn.lock'), 'lock v1')
 
-    const state = readRestoreState(cwd)!
-    expect(state.packages).toEqual(['pkg-a'])
-    expect(state.manifests).toEqual({ [manifestPath]: '{"dependencies":{"pkg-a":"^1.0.0"}}' })
-    expect(state.files[join(cwd, 'package-lock.json')]).toBe(base64('lock v1'))
-    expect(state.files[join(cwd, '.yarnrc.yml')]).toBeNull()
-    expect(getRestoreStatePath(cwd).startsWith(cacheDir)).toBe(true)
-    expect(fs.existsSync(getRestoreStatePath(cwd))).toBe(true)
-  })
-
-  it('keeps the first recording on later runs and adds new packages', () => {
-    const manifestPath = join(cwd, 'package.json')
-    fs.writeFileSync(manifestPath, 'original manifest')
-    fs.writeFileSync(join(cwd, 'package-lock.json'), 'original lock')
-    recordRestoreState({
-      cwd,
-      manifestPaths: [manifestPath],
-      packages: ['pkg-a'],
-    })
-
-    fs.writeFileSync(manifestPath, 'manifest with secco versions')
-    fs.writeFileSync(join(cwd, 'package-lock.json'), 'lock with secco versions')
-    fs.writeFileSync(join(cwd, '.yarnrc.yml'), 'npmRegistryServer: http://localhost:4873')
     recordRestoreState({
       cwd,
       manifestPaths: [manifestPath],
       packages: ['pkg-a', 'pkg-b'],
+      files: ['yarn.lock', '.yarnrc.yml'],
     })
 
     const state = readRestoreState(cwd)!
-    expect(state.packages).toEqual(['pkg-a', 'pkg-b'])
-    expect(state.manifests[manifestPath]).toBe('original manifest')
-    expect(state.files[join(cwd, 'package-lock.json')]).toBe(base64('original lock'))
-    expect(state.files[join(cwd, '.yarnrc.yml')]).toBeNull()
+    expect(state.manifests[manifestPath]).toEqual({
+      fields: ['dependencies'],
+      packages: {
+        'pkg-a': { dependencies: '^1.0.0' },
+        'pkg-b': {},
+      },
+    })
+    expect(state.files).toEqual({
+      [join(cwd, 'yarn.lock')]: base64('lock v1'),
+      [join(cwd, '.yarnrc.yml')]: null,
+    })
   })
-})
 
-describe('pruning', () => {
-  it('drops the states of destinations that no longer exist', () => {
-    const cacheDir = fs.mkdtempSync(join(tmpdir(), 'secco-cache-'))
-    vi.stubEnv('XDG_CACHE_HOME', cacheDir)
+  it('stores the state privately in the cache directory', () => {
+    writeManifest({})
+    recordRestoreState({
+      cwd,
+      manifestPaths: [manifestPath],
+      packages: ['pkg-a'],
+      files: [],
+    })
+
+    const statePath = getRestoreStatePath(cwd)
+    expect(statePath.startsWith(cacheDir)).toBe(true)
+    expect(fs.statSync(statePath).mode & 0o777).toBe(0o600)
+  })
+
+  it('keeps the first recording of a package but records packages a later run adds', () => {
+    writeManifest({
+      dependencies: { 'pkg-a': '^1.0.0' },
+    })
+    fs.writeFileSync(join(cwd, 'yarn.lock'), 'original lock')
+    recordRestoreState({
+      cwd,
+      manifestPaths: [manifestPath],
+      packages: ['pkg-a'],
+      files: ['yarn.lock'],
+    })
+
+    // After the first run pkg-a points at secco, and the user added pkg-b themselves
+    writeManifest({
+      dependencies: { 'pkg-a': SECCO, 'pkg-b': '^2.0.0' },
+    })
+    fs.writeFileSync(join(cwd, 'yarn.lock'), 'lock with secco versions')
+    recordRestoreState({
+      cwd,
+      manifestPaths: [manifestPath],
+      packages: ['pkg-a', 'pkg-b'],
+      files: ['yarn.lock'],
+    })
+
+    const state = readRestoreState(cwd)!
+    expect(state.manifests[manifestPath]!.packages).toEqual({
+      'pkg-a': { dependencies: '^1.0.0' },
+      'pkg-b': { dependencies: '^2.0.0' },
+    })
+    expect(state.files[join(cwd, 'yarn.lock')]).toBe(base64('original lock'))
+
+    // Restoring after the second run puts back both user-chosen ranges
+    const { manifest } = restoreManifestDeps({
+      current: {
+        dependencies: { 'pkg-a': SECCO, 'pkg-b': '2.0.0-secco-1797858787052-zz99' },
+      },
+      original: state.manifests[manifestPath]!,
+    })
+    expect(manifest).toEqual({
+      dependencies: { 'pkg-a': '^1.0.0', 'pkg-b': '^2.0.0' },
+    })
+  })
+
+  it('drops the states of destinations that no longer exist and keeps unreadable ones', () => {
     const gone = fs.mkdtempSync(join(tmpdir(), 'secco-gone-'))
-    const kept = fs.mkdtempSync(join(tmpdir(), 'secco-kept-'))
+    recordRestoreState({
+      cwd: gone,
+      manifestPaths: [],
+      packages: ['pkg-a'],
+      files: [],
+    })
+    fs.rmSync(gone, { recursive: true })
 
-    try {
-      recordRestoreState({
-        cwd: gone,
-        manifestPaths: [],
-        packages: ['pkg-a'],
-      })
-      fs.rmSync(gone, { recursive: true })
-      recordRestoreState({
-        cwd: kept,
-        manifestPaths: [],
-        packages: ['pkg-a'],
-      })
+    const unreadable = join(cacheDir, 'secco', 'restore', 'broken.json')
+    fs.writeFileSync(unreadable, '{ not json')
 
-      expect(fs.existsSync(getRestoreStatePath(gone))).toBe(false)
-      expect(fs.existsSync(getRestoreStatePath(kept))).toBe(true)
-    }
-    finally {
-      vi.unstubAllEnvs()
-      fs.rmSync(kept, { recursive: true, force: true })
-      fs.rmSync(cacheDir, { recursive: true, force: true })
-    }
+    recordRestoreState({
+      cwd,
+      manifestPaths: [],
+      packages: ['pkg-a'],
+      files: [],
+    })
+
+    expect(fs.existsSync(getRestoreStatePath(gone))).toBe(false)
+    expect(fs.existsSync(getRestoreStatePath(cwd))).toBe(true)
+    expect(fs.existsSync(unreadable)).toBe(true)
   })
 })
 

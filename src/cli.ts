@@ -93,6 +93,12 @@ See the available commands:
         logger.fatal(`The --json flag isn't supported by \`${CLI_NAME} restore\`.`)
         process.exit(1)
       }
+      // Restore always covers the whole destination, so don't let `secco restore some-package` look like it does less
+      const unexpected = argv._.slice(1).filter(arg => arg !== '')
+      if (unexpected.length > 0) {
+        logger.fatal(`\`${CLI_NAME} restore\` doesn't take arguments: ${unexpected.join(' ')}`)
+        process.exit(1)
+      }
       return restore(argv)
     },
   )

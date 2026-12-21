@@ -1,3 +1,4 @@
+import type { PackageManager } from 'nypm'
 import type { PackageJson } from '../types'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -12,20 +13,30 @@ import { CLI_NAME } from '../constants'
  */
 export function getRestoreStatePath(cwd: string) {
   const cacheDir = process.env.XDG_CACHE_HOME || join(homedir(), '.cache')
-  const key = createHash('sha256').update(cwd).digest('hex').slice(0, 16)
+  const key = createHash('sha256').update(cwd).digest('hex')
   return join(cacheDir, CLI_NAME, 'restore', `${key}.json`)
 }
 
-// Files a package manager may create or change while installing from the local registry. `.yarnrc.yml` holds the registry settings secco sets for Yarn Berry.
-export const RESTORE_FILES = [
-  'package-lock.json',
-  'npm-shrinkwrap.json',
-  'pnpm-lock.yaml',
-  'yarn.lock',
-  'bun.lock',
-  'bun.lockb',
-  '.yarnrc.yml',
-]
+/**
+ * Files the package manager may create or change while installing from the local registry.
+ * For Yarn Berry, `.yarnrc.yml` holds the registry settings that secco sets with `yarn config set`.
+ */
+export function getRestoreFiles(pm: PackageManager) {
+  switch (pm.name) {
+    case 'npm':
+      return ['package-lock.json', 'npm-shrinkwrap.json']
+    case 'pnpm':
+      return ['pnpm-lock.yaml']
+    case 'yarn':
+      return pm.majorVersion === '1'
+        ? ['yarn.lock']
+        : ['yarn.lock', '.yarnrc.yml']
+    case 'bun':
+      return ['bun.lock', 'bun.lockb']
+    default:
+      return []
+  }
+}
 
 const DEPENDENCY_FIELDS = [
   'dependencies',
@@ -34,56 +45,79 @@ const DEPENDENCY_FIELDS = [
   'peerDependencies',
 ] as const
 
+type DependencyField = typeof DEPENDENCY_FIELDS[number]
+
+/** A package's entry in each dependency field. An empty object means the manifest didn't list the package */
+export type OriginalEntries = Partial<Record<DependencyField, string>>
+
+export interface ManifestState {
+  /** Dependency fields the manifest had when secco first touched it, so fields that only secco created are removed again */
+  fields: Array<DependencyField>
+  /** Package name → its entries before secco first installed it into this manifest */
+  packages: Record<string, OriginalEntries>
+}
+
 export interface RestoreState {
   /** The destination, used to drop states of destinations that no longer exist */
   cwd: string
-  packages: Array<string>
-  /** Absolute path of a package.json → its contents before secco's first install */
-  manifests: Record<string, string>
+  /** Absolute path of a package.json → what secco needs to put back */
+  manifests: Record<string, ManifestState>
   /** Absolute path → base64 contents before secco's first install (`bun.lockb` is binary), `null` if the file didn't exist */
   files: Record<string, string | null>
 }
 
-function readOrNull(path: string) {
-  return fs.existsSync(path)
-    ? fs.readFileSync(path, 'utf8')
+export function readRestoreState(cwd: string): RestoreState | null {
+  const statePath = getRestoreStatePath(cwd)
+  return fs.existsSync(statePath)
+    ? JSON.parse(fs.readFileSync(statePath, 'utf8')) as RestoreState
     : null
 }
 
-export function readRestoreState(cwd: string): RestoreState | null {
-  const content = readOrNull(getRestoreStatePath(cwd))
-  return content === null
-    ? null
-    : JSON.parse(content) as RestoreState
+interface RecordRestoreStateArgs {
+  cwd: string
+  manifestPaths: Array<string>
+  packages: Array<string>
+  files: Array<string>
 }
 
 /**
  * Remember what the destination looked like before secco installs from the local registry, so `secco restore` can undo it.
- * Entries that are already recorded are kept: after a second run the files contain secco's temporary versions, not the originals.
+ * Entries that are already recorded are kept: after an earlier run they contain secco's temporary versions, not the originals.
+ * Packages that a later run installs for the first time are recorded then, so dependencies the user changed between runs are kept.
  */
-export function recordRestoreState({ cwd, manifestPaths, packages }: { cwd: string, manifestPaths: Array<string>, packages: Array<string> }) {
+export function recordRestoreState({ cwd, manifestPaths, packages, files }: RecordRestoreStateArgs) {
   pruneRestoreStates()
   const state: RestoreState = readRestoreState(cwd) ?? {
     cwd,
-    packages: [],
     manifests: {},
     files: {},
   }
 
-  state.packages = [
-    ...new Set([
-      ...state.packages,
-      ...packages,
-    ]),
-  ]
-
   for (const manifestPath of manifestPaths) {
-    const content = readOrNull(manifestPath)
-    if (!(manifestPath in state.manifests) && content !== null)
-      state.manifests[manifestPath] = content
+    if (!fs.existsSync(manifestPath))
+      continue
+
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as PackageJson
+    const manifestState = state.manifests[manifestPath] ??= {
+      fields: DEPENDENCY_FIELDS.filter(field => manifest[field] !== undefined),
+      packages: {},
+    }
+
+    for (const name of packages) {
+      if (name in manifestState.packages)
+        continue
+
+      const entries: OriginalEntries = {}
+      for (const field of DEPENDENCY_FIELDS) {
+        const spec = manifest[field]?.[name]
+        if (spec !== undefined)
+          entries[field] = spec
+      }
+      manifestState.packages[name] = entries
+    }
   }
 
-  for (const file of RESTORE_FILES) {
+  for (const file of files) {
     const path = join(cwd, file)
     if (!(path in state.files)) {
       state.files[path] = fs.existsSync(path)
@@ -92,13 +126,17 @@ export function recordRestoreState({ cwd, manifestPaths, packages }: { cwd: stri
     }
   }
 
+  // Lockfiles and .yarnrc.yml can hold registry credentials, so keep the state private. Write atomically so an interrupted run can't leave half a state behind
   const statePath = getRestoreStatePath(cwd)
-  fs.mkdirSync(dirname(statePath), { recursive: true })
-  fs.writeFileSync(statePath, JSON.stringify(state, null, 2))
+  fs.mkdirSync(dirname(statePath), { recursive: true, mode: 0o700 })
+  const tempPath = `${statePath}.${process.pid}.tmp`
+  fs.writeFileSync(tempPath, JSON.stringify(state, null, 2), { mode: 0o600 })
+  fs.renameSync(tempPath, statePath)
 }
 
 /**
- * Delete the states of destinations that were deleted (e.g. temporary directories), so they don't pile up in the cache
+ * Delete the states of destinations that were deleted (e.g. temporary directories), so they don't pile up in the cache.
+ * A state that can't be read is left alone, it might still be someone's only way back.
  */
 function pruneRestoreStates() {
   const stateDir = dirname(getRestoreStatePath(''))
@@ -106,48 +144,60 @@ function pruneRestoreStates() {
     return
 
   for (const file of fs.readdirSync(stateDir)) {
+    if (!file.endsWith('.json'))
+      continue
+
     const path = join(stateDir, file)
     try {
       const { cwd } = JSON.parse(fs.readFileSync(path, 'utf8')) as RestoreState
-      if (!fs.existsSync(cwd))
+      if (typeof cwd === 'string' && !fs.existsSync(cwd))
         fs.rmSync(path)
     }
-    catch {
-      fs.rmSync(path, { force: true })
-    }
+    catch {}
   }
 }
 
-function isSeccoVersion(spec: unknown) {
-  return typeof spec === 'string' && spec.includes(`-${CLI_NAME}-`)
+// Temporary versions look like `1.2.3-secco-1700000000000-abc123`
+const SECCO_VERSION = new RegExp(`^\\d+\\.\\d+\\.\\d+\\S*-${CLI_NAME}-\\d+-[\\w-]+$`)
+
+export function isSeccoVersion(spec: unknown) {
+  return typeof spec === 'string' && SECCO_VERSION.test(spec)
 }
 
 /**
- * Put back the original dependency entries of packages that point at a temporary secco version.
- * Everything else in the current manifest, including the user's own edits, stays as it is.
+ * Put back the original entries of packages that point at a temporary secco version.
+ * Entries that don't point at a secco version, including the user's own edits, stay as they are.
  */
-export function restoreManifestDeps({ current, original, packages }: { current: PackageJson, original: PackageJson, packages: Array<string> }) {
+export function restoreManifestDeps({ current, original }: { current: PackageJson, original: ManifestState }) {
   const manifest = structuredClone(current)
   let changed = false
 
-  for (const name of packages) {
-    const usesSeccoVersion = DEPENDENCY_FIELDS.some(field => isSeccoVersion(manifest[field]?.[name]))
-    if (!usesSeccoVersion)
+  for (const [name, entries] of Object.entries(original.packages)) {
+    const seccoFields = DEPENDENCY_FIELDS.filter(field => isSeccoVersion(manifest[field]?.[name]))
+    if (seccoFields.length === 0)
       continue
 
-    for (const field of DEPENDENCY_FIELDS) {
-      const originalSpec = original[field]?.[name]
+    for (const field of seccoFields) {
+      const originalSpec = entries[field]
       if (originalSpec !== undefined) {
         manifest[field] = { ...manifest[field], [name]: originalSpec }
+        continue
       }
-      else if (manifest[field] && name in manifest[field]) {
-        const { [name]: _removed, ...rest } = manifest[field]
-        if (Object.keys(rest).length === 0 && !(field in original))
-          delete manifest[field]
-        else
-          manifest[field] = rest
-      }
+
+      const { [name]: _removed, ...rest } = manifest[field]!
+      if (Object.keys(rest).length === 0 && !original.fields.includes(field))
+        delete manifest[field]
+      else
+        manifest[field] = rest
     }
+
+    // `npm install <pkg>` can move a package between fields, so put it back where it was
+    for (const field of DEPENDENCY_FIELDS) {
+      const originalSpec = entries[field]
+      if (originalSpec !== undefined && manifest[field]?.[name] === undefined)
+        manifest[field] = { ...manifest[field], [name]: originalSpec }
+    }
+
     changed = true
   }
 

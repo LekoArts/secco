@@ -8,7 +8,7 @@ import { join } from 'pathe'
 import { getAbsolutePathsForDestinationPackages } from '../utils/initial-setup'
 import { logger } from '../utils/logger'
 import { promisifiedSpawn } from '../utils/promisified-spawn'
-import { recordRestoreState } from '../utils/restore-state'
+import { getRestoreFiles, recordRestoreState } from '../utils/restore-state'
 import { setNpmTagInDeps } from '../utils/set-npm-tag-in-deps'
 import { getAddDependenciesCmd, getInstallCmd } from './add-dependencies'
 import { REGISTRY_URL } from './verdaccio-config'
@@ -37,6 +37,7 @@ export async function installPackages({ newlyPublishedPackageVersions, packagesT
           join(cwd, 'package.json'),
         ],
     packages: packagesToInstall,
+    files: getRestoreFiles(pm),
   })
 
   let externalRegistry = false

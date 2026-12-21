@@ -26,10 +26,13 @@ function getReinstallArgs(pm: PackageManager) {
 
 function writeManifest(path: string, previous: string, manifest: PackageJson) {
   const indent = previous.match(/^([ \t]+)"/m)?.[1] ?? 2
-  const newline = previous.endsWith('\n')
-    ? '\n'
+  const eol = previous.includes('\r\n')
+    ? '\r\n'
+    : '\n'
+  const finalNewline = /\r?\n$/.test(previous)
+    ? eol
     : ''
-  fs.writeFileSync(path, `${JSON.stringify(manifest, null, indent)}${newline}`)
+  fs.writeFileSync(path, `${JSON.stringify(manifest, null, indent).replaceAll('\n', eol)}${finalNewline}`)
 }
 
 /**
@@ -51,15 +54,14 @@ export async function restore(argv: RestoreArgs) {
     process.exit(1)
   }
 
-  for (const [path, originalContent] of Object.entries(state.manifests)) {
+  for (const [path, original] of Object.entries(state.manifests)) {
     if (!fs.existsSync(path))
       continue
 
     const currentContent = fs.readFileSync(path, 'utf8')
     const { changed, manifest } = restoreManifestDeps({
       current: JSON.parse(currentContent) as PackageJson,
-      original: JSON.parse(originalContent) as PackageJson,
-      packages: state.packages,
+      original,
     })
 
     if (changed) {
@@ -95,7 +97,7 @@ export async function restore(argv: RestoreArgs) {
   }
   catch (e) {
     // Keep the state so a second `secco restore` can try again
-    logger.fatal(`Reinstalling failed. Run \`${pm.command} install\` yourself to finish restoring.`, e)
+    logger.fatal(`Reinstalling failed. Fix the error and run \`${CLI_NAME} restore\` again (add \`--verbose\` to see the ${pm.name} output).`, e)
     process.exit(1)
   }
 

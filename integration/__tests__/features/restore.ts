@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import getPort from 'get-port'
 import { join } from 'pathe'
+import { SeccoCLI } from '../../helpers/invoke-cli'
 import { renameFixture } from '../../helpers/renamer'
 import { presets } from '../../presets'
 
@@ -49,8 +50,9 @@ describe('restore', () => {
       for (const lockfile of lockfiles)
         expect(await readFile(join(destinationDir, lockfile), 'latin1')).not.toContain('-secco-')
 
-      // Yarn Berry goes back to Plug'n'Play once secco's .yarnrc.yml settings are gone, so there's no node_modules to look into
+      // The fixture has no .yarnrc.yml, so the one secco's `yarn config set` calls created must be gone. Yarn Berry then goes back to Plug'n'Play, so there's no node_modules to look into
       const isYarnBerry = app.packageManager.startsWith('yarn@') && !app.packageManager.startsWith('yarn@1.')
+      expect(existsSync(join(destinationDir, '.yarnrc.yml'))).toBe(false)
       if (!isYarnBerry) {
         const installed = JSON.parse(await readFile(join(destinationDir, 'node_modules/say-hello-world/package.json'), 'utf-8')) as { version: string }
         expect(installed.version).toBe('0.0.2')
@@ -93,5 +95,12 @@ describe('restore', () => {
     finally {
       await app.cleanup()
     }
+  })
+
+  it('should reject arguments', () => {
+    const [exitCode, logs] = SeccoCLI().setFixture('empty').invoke(['restore', 'say-hello-world'])
+
+    expect(exitCode).toBe(1)
+    logs.should.contain('`secco restore` doesn\'t take arguments: say-hello-world')
   })
 })
