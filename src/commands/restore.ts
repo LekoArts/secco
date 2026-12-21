@@ -78,10 +78,11 @@ export async function restore(argv: RestoreArgs) {
       }
     }
     else if (!fs.existsSync(path) || fs.readFileSync(path).toString('base64') !== original.data) {
-      // Tighten the mode before writing, the file may contain registry credentials
-      if (fs.existsSync(path))
-        fs.chmodSync(path, original.mode)
-      fs.writeFileSync(path, Buffer.from(original.data, 'base64'), { mode: original.mode })
+      // Write privately and swap it in, so the file (it may contain registry credentials) never has looser permissions than recorded
+      const tmpPath = `${path}.secco-restore`
+      fs.writeFileSync(tmpPath, Buffer.from(original.data, 'base64'), { mode: 0o600 })
+      fs.chmodSync(tmpPath, original.mode)
+      fs.renameSync(tmpPath, path)
       logger.log(`Restored \`${relative(cwd, path)}\``)
     }
   }
