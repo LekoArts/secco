@@ -218,7 +218,6 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [manifestPath],
       packages: ['pkg-a', 'pkg-b'],
-      recordUnlisted: true,
       files: ['yarn.lock', '.yarnrc.yml'],
     })
 
@@ -251,7 +250,7 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [manifestPath, workspaceB],
       packages: ['pkg-a', 'pkg-b'],
-      recordUnlisted: false,
+      onlyListedIn: ['dependencies', 'devDependencies', 'peerDependencies'],
       files: [],
     })
 
@@ -263,7 +262,7 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [manifestPath, workspaceB],
       packages: ['pkg-a', 'pkg-b'],
-      recordUnlisted: false,
+      onlyListedIn: ['dependencies', 'devDependencies', 'peerDependencies'],
       files: [],
     })
 
@@ -287,13 +286,27 @@ describe('recordRestoreState', () => {
     })
   })
 
+  it('does not record a package a workspace only lists in a field secco does not rewrite', () => {
+    writeManifest({
+      optionalDependencies: { 'pkg-a': '^1.0.0' },
+    })
+    recordRestoreState({
+      cwd,
+      manifestPaths: [manifestPath],
+      packages: ['pkg-a'],
+      onlyListedIn: ['dependencies', 'devDependencies', 'peerDependencies'],
+      files: [],
+    })
+
+    expect(readRestoreState(cwd)!.manifests[manifestPath]!.packages).toEqual({})
+  })
+
   it('stores the state privately in the cache directory', () => {
     writeManifest({})
     recordRestoreState({
       cwd,
       manifestPaths: [manifestPath],
       packages: ['pkg-a'],
-      recordUnlisted: true,
       files: [],
     })
 
@@ -311,7 +324,6 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [manifestPath],
       packages: ['pkg-a'],
-      recordUnlisted: true,
       files: ['yarn.lock'],
     })
 
@@ -324,7 +336,6 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [manifestPath],
       packages: ['pkg-a', 'pkg-b'],
-      recordUnlisted: true,
       files: ['yarn.lock'],
     })
 
@@ -353,14 +364,12 @@ describe('recordRestoreState', () => {
       cwd: unmounted,
       manifestPaths: [],
       packages: ['pkg-a'],
-      recordUnlisted: true,
       files: [],
     })
     recordRestoreState({
       cwd,
       manifestPaths: [],
       packages: ['pkg-a'],
-      recordUnlisted: true,
       files: [],
     })
 
@@ -373,7 +382,6 @@ describe('recordRestoreState', () => {
       cwd: gone,
       manifestPaths: [],
       packages: ['pkg-a'],
-      recordUnlisted: true,
       files: [],
     })
     fs.rmSync(gone, { recursive: true })
@@ -385,7 +393,6 @@ describe('recordRestoreState', () => {
       cwd,
       manifestPaths: [],
       packages: ['pkg-a'],
-      recordUnlisted: true,
       files: [],
     })
 

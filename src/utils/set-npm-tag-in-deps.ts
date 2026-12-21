@@ -34,6 +34,8 @@ export function adjustDeps({ deps, packagesToInstall, newlyPublishedPackageVersi
   return changed
 }
 
+export const WORKSPACE_DEP_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies'] as const
+
 /**
  * When the destination uses workspaces, the dependencies/devDependencies/peerDependencies versions of source packages need to be changed to the newly published package versions.
  * Once this work is done, a mere `npm install` will install the packages from the local registry.
@@ -41,7 +43,7 @@ export function adjustDeps({ deps, packagesToInstall, newlyPublishedPackageVersi
 export function setNpmTagInDeps({ packageJson, packagesToInstall, newlyPublishedPackageVersions }: SetNpmTagInDepsArgs) {
   // Make a new object (and new dependency maps) to avoid mutating the original package.json
   const pkgJson = { ...packageJson }
-  for (const field of ['dependencies', 'devDependencies', 'peerDependencies'] as const) {
+  for (const field of WORKSPACE_DEP_FIELDS) {
     const deps = pkgJson[field]
     if (deps)
       pkgJson[field] = { ...deps }

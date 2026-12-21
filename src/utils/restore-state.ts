@@ -18,14 +18,14 @@ export function getRestoreStatePath(cwd: string) {
   return join(cacheDir, CLI_NAME, 'restore', `${key}.json`)
 }
 
-/**
- * Files the package manager may create or change while installing from the local registry.
- * For Yarn Berry, `.yarnrc.yml` holds the registry settings that secco sets with `yarn config set`.
- */
 export function isYarnBerry(pm: Pick<PackageManager, 'name' | 'majorVersion'>) {
   return pm.name === 'yarn' && (pm.majorVersion === '3' || pm.majorVersion === '4')
 }
 
+/**
+ * Files the package manager may create or change while installing from the local registry.
+ * For Yarn Berry, `.yarnrc.yml` holds the registry settings that secco sets with `yarn config set`.
+ */
 export function getRestoreFiles(pm: PackageManager) {
   switch (pm.name) {
     case 'npm':
@@ -87,8 +87,8 @@ interface RecordRestoreStateArgs {
   cwd: string
   manifestPaths: Array<string>
   packages: Array<string>
-  /** Also record packages the manifest doesn't list, for installs that can add them */
-  recordUnlisted: boolean
+  /** Only record packages listed in these fields. Without it, also packages the manifest doesn't list yet (`<pm> add` adds them) */
+  onlyListedIn?: ReadonlyArray<DependencyField>
   files: Array<string>
 }
 
@@ -97,7 +97,7 @@ interface RecordRestoreStateArgs {
  * Entries that are already recorded are kept: after an earlier run they contain secco's temporary versions, not the originals.
  * Packages that a later run installs for the first time are recorded then, so dependencies the user changed between runs are kept.
  */
-export function recordRestoreState({ cwd, manifestPaths, packages, recordUnlisted, files }: RecordRestoreStateArgs) {
+export function recordRestoreState({ cwd, manifestPaths, packages, onlyListedIn, files }: RecordRestoreStateArgs) {
   pruneRestoreStates()
   const state: RestoreState = readRestoreState(cwd) ?? {
     cwd,
@@ -125,7 +125,7 @@ export function recordRestoreState({ cwd, manifestPaths, packages, recordUnliste
         if (spec !== undefined)
           entries[field] = spec
       }
-      if (recordUnlisted || Object.keys(entries).length > 0)
+      if (!onlyListedIn || onlyListedIn.some(field => entries[field] !== undefined))
         manifestState.packages[name] = entries
     }
   }
@@ -154,8 +154,15 @@ export function recordRestoreState({ cwd, manifestPaths, packages, recordUnliste
 export function writeFileAtomically(path: string, data: string | Buffer, mode: number) {
   const tempPath = `${path}.${CLI_NAME}-${randomUUID()}`
   fs.writeFileSync(tempPath, data, { mode: 0o600, flag: 'wx' })
-  fs.chmodSync(tempPath, mode)
-  fs.renameSync(tempPath, path)
+  try {
+    fs.chmodSync(tempPath, mode)
+    fs.renameSync(tempPath, path)
+  }
+  catch (error) {
+    // Don't leave a second copy of a file with credentials behind
+    fs.rmSync(tempPath, { force: true })
+    throw error
+  }
 }
 
 function isMissing(path: string) {
@@ -226,13 +233,12 @@ export function restoreManifestDeps({ current, original }: { current: PackageJso
     }
 
     // `npm install <pkg>` can move a package to another field. Only then put back the entries that went missing, otherwise the user removed them
-    const moved = seccoFields.some(field => entries[field] === undefined)
-    for (const field of moved
-      ? DEPENDENCY_FIELDS
-      : []) {
-      const originalSpec = entries[field]
-      if (originalSpec !== undefined && manifest[field]?.[name] === undefined)
-        manifest[field] = { ...manifest[field], [name]: originalSpec }
+    if (seccoFields.some(field => entries[field] === undefined)) {
+      for (const field of DEPENDENCY_FIELDS) {
+        const originalSpec = entries[field]
+        if (originalSpec !== undefined && manifest[field]?.[name] === undefined)
+          manifest[field] = { ...manifest[field], [name]: originalSpec }
+      }
     }
 
     changed = true

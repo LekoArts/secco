@@ -9,7 +9,7 @@ import { getAbsolutePathsForDestinationPackages } from '../utils/initial-setup'
 import { logger } from '../utils/logger'
 import { promisifiedSpawn } from '../utils/promisified-spawn'
 import { getRestoreFiles, isYarnBerry, recordRestoreState } from '../utils/restore-state'
-import { setNpmTagInDeps } from '../utils/set-npm-tag-in-deps'
+import { setNpmTagInDeps, WORKSPACE_DEP_FIELDS } from '../utils/set-npm-tag-in-deps'
 import { getAddDependenciesCmd, getInstallCmd } from './add-dependencies'
 import { REGISTRY_URL } from './verdaccio-config'
 
@@ -27,18 +27,23 @@ export async function installPackages({ newlyPublishedPackageVersions, packagesT
   logger.log(`Installing packages from local registry:\n${listOfPackagesToInstall}`)
 
   const cwd = process.cwd()
+  const workspaceManifestPaths = hasWorkspaces
+    ? [
+        ...getAbsolutePathsForDestinationPackages(),
+      ].map(absPath => join(absPath, 'package.json'))
+    : []
   recordRestoreState({
     cwd,
     manifestPaths: hasWorkspaces
-      ? [
-          ...getAbsolutePathsForDestinationPackages(),
-        ].map(absPath => join(absPath, 'package.json'))
+      ? workspaceManifestPaths
       : [
           join(cwd, 'package.json'),
         ],
     packages: packagesToInstall,
-    // `<pm> add` can add a package that wasn't listed. With workspaces secco only rewrites existing entries, so it doesn't touch the others
-    recordUnlisted: !hasWorkspaces,
+    // With workspaces secco only rewrites existing entries in these fields, so it doesn't touch the others
+    onlyListedIn: hasWorkspaces
+      ? WORKSPACE_DEP_FIELDS
+      : undefined,
     files: getRestoreFiles(pm),
   })
 
@@ -65,10 +70,7 @@ export async function installPackages({ newlyPublishedPackageVersions, packagesT
   let installCmd!: PromisifiedSpawnArgs
 
   if (hasWorkspaces) {
-    const absolutePaths = getAbsolutePathsForDestinationPackages()
-
-    absolutePaths.forEach((absPath) => {
-      const pkgJsonPath = join(absPath, 'package.json')
+    workspaceManifestPaths.forEach((pkgJsonPath) => {
       const packageJson = destr<PackageJson>(fs.readFileSync(pkgJsonPath, 'utf8'))
       const { changed, updatedPkgJson } = setNpmTagInDeps({ packageJson, packagesToInstall, newlyPublishedPackageVersions })
 

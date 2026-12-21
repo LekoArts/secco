@@ -32,7 +32,7 @@ function writeManifest(path: string, previous: string, manifest: PackageJson) {
   const finalNewline = /\r?\n$/.test(previous)
     ? eol
     : ''
-  fs.writeFileSync(path, `${JSON.stringify(manifest, null, indent).replaceAll('\n', eol)}${finalNewline}`)
+  writeFileAtomically(path, `${JSON.stringify(manifest, null, indent).replaceAll('\n', eol)}${finalNewline}`, fs.statSync(path).mode & 0o777)
 }
 
 /**
