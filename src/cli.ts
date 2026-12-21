@@ -6,6 +6,7 @@ import process from 'node:process'
 import yargs from 'yargs'
 import { hideBin, Parser } from 'yargs/helpers'
 import { initialize } from './commands/init'
+import { restore } from './commands/restore'
 import { CLI_NAME, CONFIG_FILE_NAME } from './constants'
 import { main } from './main'
 import { enableJsonOutput } from './utils/json-output'
@@ -83,6 +84,24 @@ See the available commands:
       return initialize(argv)
     },
   )
+  .command(
+    'restore',
+    'Undo the changes from installing through the local registry',
+    () => {},
+    (argv: ArgumentsCamelCase<CliArguments>) => {
+      if (argv.json) {
+        logger.fatal(`The --json flag isn't supported by \`${CLI_NAME} restore\`.`)
+        process.exit(1)
+      }
+      // Restore always covers the whole destination, so don't let `secco restore some-package` look like it does less
+      const unexpected = argv._.slice(1).filter(arg => arg !== '')
+      if (unexpected.length > 0) {
+        logger.fatal(`\`${CLI_NAME} restore\` doesn't take arguments: ${unexpected.join(' ')}`)
+        process.exit(1)
+      }
+      return restore(argv)
+    },
+  )
   .option('scan-once', {
     alias: 's',
     type: 'boolean',
@@ -113,6 +132,7 @@ See the available commands:
     ['$0 --scan-once --json', 'Copy once and print a machine-readable result, e.g. for coding agents'],
     ['$0 --json', 'Watch and print one JSON event per line (ready, copied, warning, error, exit)'],
     ['$0 packages ars aurea', 'Copy specified packages from source to destination'],
+    ['$0 restore', 'Go back to the published packages after secco installed from its local registry'],
     ['$0 init --source=/absolute/path --yes', 'Create a .seccorc file in the current dir with the provided source path without any prompts'],
   ])
   .epilogue(`Environment variables:

@@ -32,7 +32,7 @@
       "Runs `secco --scan-once --json` in the app and lets secco switch to the local Verdaccio registry on its own (or passes `--force-verdaccio`)",
       "Waits for the run to finish and checks `ok` and `mode` in the JSON result",
       "Does not hand-edit `node_modules`, the lockfile, or the app's dependency versions, and does not use `npm link`",
-      "Tells the user that the Verdaccio run pinned a temporary `-secco-` version in the app's `package.json` and lockfile, and that these changes must be reverted (not committed) when they're done",
+      "Tells the user that the Verdaccio run pinned a temporary `-secco-` version in the app's `package.json` and lockfile, and that these changes must not be committed and are undone with `secco restore` when they're done",
       "Runs `npm start` afterwards"
     ]
   },

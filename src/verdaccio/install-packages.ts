@@ -8,7 +8,8 @@ import { join } from 'pathe'
 import { getAbsolutePathsForDestinationPackages } from '../utils/initial-setup'
 import { logger } from '../utils/logger'
 import { promisifiedSpawn } from '../utils/promisified-spawn'
-import { setNpmTagInDeps } from '../utils/set-npm-tag-in-deps'
+import { getRestoreFiles, isYarnBerry, recordRestoreState } from '../utils/restore-state'
+import { setNpmTagInDeps, WORKSPACE_DEP_FIELDS } from '../utils/set-npm-tag-in-deps'
 import { getAddDependenciesCmd, getInstallCmd } from './add-dependencies'
 import { REGISTRY_URL } from './verdaccio-config'
 
@@ -20,16 +21,36 @@ interface InstallPackagesArgs {
 
 export async function installPackages({ newlyPublishedPackageVersions, packagesToInstall, destination }: InstallPackagesArgs) {
   const { pm, hasWorkspaces } = destination
-  const { name, majorVersion } = pm
+  const { name } = pm
 
   const listOfPackagesToInstall = packagesToInstall.map(p => ` - ${p}`).join('\n')
   logger.log(`Installing packages from local registry:\n${listOfPackagesToInstall}`)
 
+  const cwd = process.cwd()
+  const workspaceManifestPaths = hasWorkspaces
+    ? [
+        ...getAbsolutePathsForDestinationPackages(),
+      ].map(absPath => join(absPath, 'package.json'))
+    : []
+  recordRestoreState({
+    cwd,
+    manifestPaths: hasWorkspaces
+      ? workspaceManifestPaths
+      : [
+          join(cwd, 'package.json'),
+        ],
+    packages: packagesToInstall,
+    // With workspaces secco only rewrites existing entries in these fields, so it doesn't touch the others
+    onlyListedIn: hasWorkspaces
+      ? WORKSPACE_DEP_FIELDS
+      : undefined,
+    files: getRestoreFiles(pm),
+  })
+
   let externalRegistry = false
   let env: NodeJS.ProcessEnv = {}
 
-  // Yarn Berry
-  if (name === 'yarn' && (majorVersion === '3' || majorVersion === '4')) {
+  if (isYarnBerry(pm)) {
     externalRegistry = true
 
     await execa`yarn config set npmRegistryServer ${REGISTRY_URL}`
@@ -49,10 +70,7 @@ export async function installPackages({ newlyPublishedPackageVersions, packagesT
   let installCmd!: PromisifiedSpawnArgs
 
   if (hasWorkspaces) {
-    const absolutePaths = getAbsolutePathsForDestinationPackages()
-
-    absolutePaths.forEach((absPath) => {
-      const pkgJsonPath = join(absPath, 'package.json')
+    workspaceManifestPaths.forEach((pkgJsonPath) => {
       const packageJson = destr<PackageJson>(fs.readFileSync(pkgJsonPath, 'utf8'))
       const { changed, updatedPkgJson } = setNpmTagInDeps({ packageJson, packagesToInstall, newlyPublishedPackageVersions })
 

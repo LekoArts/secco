@@ -26,7 +26,7 @@ If your agent doesn't support skills, add this to your `AGENTS.md`, `CLAUDE.md`,
 - Always run `secco --scan-once --json`. Never run bare `secco`: it starts a watch mode that never exits.
 - Check `ok` in the JSON printed to stdout. On `"ok": false`, read `error.message` and `error.hint`, fix the cause, and rerun.
 - Without a `.seccorc`, set the source with `SECCO_SOURCE_PATH=/absolute/path/to/library` or `secco init --source=/absolute/path/to/library --yes`.
-- After a run in `"verdaccio"` mode, the app's `package.json` and lockfile point at a temporary `-secco-` version. Don't commit those changes; when done, set those versions back and reinstall.
+- After a run in `"verdaccio"` mode, the app's `package.json` and lockfile point at a temporary `-secco-` version. Don't commit those changes; when done, run `secco restore` in the app.
 ```
 
 ## Why agents need a different mode
@@ -100,4 +100,4 @@ secco copies files into `node_modules` when it can (`"mode": "copy"`). It publis
 
 If the package isn't installed yet but its dependencies match the published version, secco installs it from npm first and then copies your files over it.
 
-A Verdaccio run takes several seconds instead of a fraction of a second, and apps with workspaces use it on every run. Afterwards, the app's `package.json` and lockfile point at a temporary version like `1.2.3-secco-<id>`. When you're done testing, set those dependency versions back and reinstall instead of committing them. With Yarn Berry, secco also changes `.yarnrc.yml` (including `npmRegistryServer`, which points at the local registry that's gone after the run), so restore those settings too.
+A Verdaccio run takes several seconds instead of a fraction of a second, and apps with workspaces use it on every run. Afterwards, the app's `package.json` and lockfile point at a temporary version like `1.2.3-secco-<id>`. With Yarn Berry, secco also changes `.yarnrc.yml` (including `npmRegistryServer`, which points at the local registry that's gone after the run). Don't commit any of this: when you're done testing, run [`secco restore`](/reference/commands/#secco-restore) in the app. It puts back the original dependency versions, lockfile and `.yarnrc.yml` while keeping your other `package.json` edits, and reinstalls the published packages.

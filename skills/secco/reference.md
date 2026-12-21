@@ -63,6 +63,7 @@ Unknown flags exit with code 1, with a "Did you mean" suggestion when a known fl
 | `secco` | Default: handle every source package the destination depends on |
 | `secco packages <name...>` | Only handle the listed source packages (they still have to be dependencies of the destination) |
 | `secco init --source=<absolute path> --yes` | Write `.seccorc` without prompts |
+| `secco restore` | After a Verdaccio run: put back the destination's original dependency versions, lockfile and `.yarnrc.yml`, then reinstall. Prints `Nothing to restore.` and exits 0 if there's nothing to undo. No `--json` |
 
 ## Environment variables
 

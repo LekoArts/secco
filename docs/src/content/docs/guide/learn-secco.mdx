@@ -221,7 +221,7 @@ A couple of things happened now, here's the breakdown:
     }
     ```
 
-    This shows you that indeed secco installed the version from the local registry.
+    This shows you that indeed secco installed the version from the local registry. When you're done testing, run [`secco restore`](/reference/commands/#secco-restore) inside `secco-demo/destination` to go back to the published version.
 
 - **Tip:** If you stop secco and start it again you'll see that only files will be copied over. The reason is that the whole Verdaccio step is skipped if it's not necessary, making the process faster!
 

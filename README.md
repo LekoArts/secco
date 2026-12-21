@@ -79,6 +79,7 @@ Commands:
   secco                             Scan destination and copy files from source  [default]
   secco packages [packageNames...]  Specify list of packages you want to link
   secco init                        Initialize a new .seccorc file
+  secco restore                     Undo the changes from installing through the local registry
 
 Options:
   -h, --help             Show help  [boolean]
@@ -94,6 +95,7 @@ Examples:
   secco --scan-once --json                  Copy once and print a machine-readable result, e.g. for coding agents
   secco --json                              Watch and print one JSON event per line (ready, copied, warning, error, exit)
   secco packages ars aurea                  Copy specified packages from source to destination
+  secco restore                             Go back to the published packages after secco installed from its local registry
   secco init --source=/absolute/path --yes  Create a .seccorc file in the current dir with the provided source path without any prompts
 
 Environment variables:
