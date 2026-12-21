@@ -40,7 +40,7 @@ yargsInstace
       const unknown = argv._.filter(arg => arg !== '')
       if (unknown.length > 0) {
         if (argv.json)
-          enableJsonOutput()
+          enableJsonOutput(argv.scanOnce ? 'result' : 'events')
         logger.fatal(`Unknown command: ${unknown.join(' ')}
 
 See the available commands:
@@ -98,7 +98,7 @@ See the available commands:
   .option('json', {
     type: 'boolean',
     default: false,
-    description: 'Print a JSON result to stdout and logs to stderr (with --scan-once)',
+    description: 'Print JSON to stdout and logs to stderr: one result with --scan-once, otherwise one event per line',
   })
   // Standard verbose option
   .option('verbose', {
@@ -111,6 +111,7 @@ See the available commands:
     ['$0', 'Scan destination and copy files from source'],
     ['$0 --scan-once', 'Copy once and exit, e.g. in CI or scripts'],
     ['$0 --scan-once --json', 'Copy once and print a machine-readable result, e.g. for coding agents'],
+    ['$0 --json', 'Watch and print one JSON event per line (ready, copied, warning, error, exit)'],
     ['$0 packages ars aurea', 'Copy specified packages from source to destination'],
     ['$0 init --source=/absolute/path --yes', 'Create a .seccorc file in the current dir with the provided source path without any prompts'],
   ])
@@ -129,11 +130,19 @@ Learn more: https://secco.lekoarts.de`)
   .fail((msg, err) => {
     // Parsing stopped before main() could switch on JSON output, so the error still reaches --json callers as JSON.
     // yargs' parser handles --json=true, --no-json, and anything after --
-    const isJson = Parser(input, {
-      boolean: ['json'],
-    }).json === true
-    if (isJson)
-      enableJsonOutput()
+    const parsed = Parser(input, {
+      boolean: ['json', 'scan-once'],
+      alias: {
+        'scan-once': ['s'],
+      },
+    })
+    const isJson = parsed.json === true
+    // Without --scan-once the caller expects watch mode's events, so the error arrives as its exit event
+    if (isJson) {
+      enableJsonOutput(parsed['scan-once'] === true || parsed._[0] === 'init'
+        ? 'result'
+        : 'events')
+    }
 
     // Errors thrown by command handlers keep yargs' default output
     if (err) {

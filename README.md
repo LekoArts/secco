@@ -85,13 +85,14 @@ Options:
   -v, --version          Show version number  [boolean]
   -s, --scan-once        Scan source once and do not start file watching  [boolean] [default: false]
   -f, --force-verdaccio  Disable file copying/watching and force usage of Verdaccio  [boolean] [default: false]
-      --json             Print a JSON result to stdout and logs to stderr (with --scan-once)  [boolean] [default: false]
+      --json             Print JSON to stdout and logs to stderr: one result with --scan-once, otherwise one event per line  [boolean] [default: false]
       --verbose          Output verbose logging  [boolean] [default: false]
 
 Examples:
   secco                                     Scan destination and copy files from source
   secco --scan-once                         Copy once and exit, e.g. in CI or scripts
   secco --scan-once --json                  Copy once and print a machine-readable result, e.g. for coding agents
+  secco --json                              Watch and print one JSON event per line (ready, copied, warning, error, exit)
   secco packages ars aurea                  Copy specified packages from source to destination
   secco init --source=/absolute/path --yes  Create a .seccorc file in the current dir with the provided source path without any prompts
 

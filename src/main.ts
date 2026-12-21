@@ -16,16 +16,8 @@ export async function main(argv: ArgumentsCamelCase<CliArguments>) {
   if (verbose)
     logger.level = 4
 
-  if (argv.json) {
-    enableJsonOutput()
-
-    if (!argv.scanOnce) {
-      logger.fatal(`The --json flag only works together with --scan-once.
-
-Run \`${CLI_NAME} --scan-once --json\` instead.`)
-      process.exit(1)
-    }
-  }
+  if (argv.json)
+    enableJsonOutput(argv.scanOnce ? 'result' : 'events')
 
   const seccoConfig = getConfig()
   logger.debug(`Successfully loaded configuration:

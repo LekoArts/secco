@@ -30,25 +30,45 @@ describe('unknown options', () => {
 
   it.each([
     [
-      ['--scan-onc', '--json'],
-      'Unknown option: --scan-onc',
+      ['--scan-once', '--json', '--bogus'],
+      'Unknown option: --bogus',
     ],
     [
-      ['--scan-once', '--json', '--bogus'],
+      ['-s', '--json', '--bogus'],
       'Unknown option: --bogus',
     ],
     [
       ['frobnicate', '--scan-once', '--json'],
       'Unknown command: frobnicate',
     ],
+  ])('should print the parsing error of %j as a single JSON result', (args, message) => {
+    const { exitCode, stdout } = SeccoCLI().setFixture('empty').invokeStreams(args)
+
+    const result = JSON.parse(stdout) as JsonErrorResult & { event?: string }
+    expect(result.event).toBeUndefined()
+    expect(result.ok).toBe(false)
+    expect(result.error.message).toContain(message)
+    expect(exitCode).toBe(1)
+  })
+
+  it.each([
+    [
+      ['--scan-onc', '--json'],
+      'Unknown option: --scan-onc',
+    ],
     [
       ['--scan-onc', '--json=true'],
       'Unknown option: --scan-onc',
     ],
-  ])('should print the parsing error of %j as JSON', (args, message) => {
+    [
+      ['frobnicate', '--json'],
+      'Unknown command: frobnicate',
+    ],
+  ])('should print the parsing error of %j as watch mode\'s exit event', (args, message) => {
     const { exitCode, stdout } = SeccoCLI().setFixture('empty').invokeStreams(args)
 
-    const result = JSON.parse(stdout) as JsonErrorResult
+    const result = JSON.parse(stdout) as JsonErrorResult & { event?: string }
+    expect(result.event).toBe('exit')
     expect(result.ok).toBe(false)
     expect(result.error.message).toContain(message)
     expect(exitCode).toBe(1)

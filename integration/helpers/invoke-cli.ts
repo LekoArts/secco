@@ -113,9 +113,14 @@ export function SeccoCLI() {
       subprocess.all.on('data', (chunk: Buffer) => {
         output += strip(chunk.toString())
       })
+      let stdout = ''
+      subprocess.stdout.on('data', (chunk: Buffer) => {
+        stdout += chunk.toString()
+      })
 
       return {
         getOutput: () => output,
+        getStdout: () => stdout,
         stop: async () => {
           subprocess.kill()
           await subprocess

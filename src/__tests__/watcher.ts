@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkDepsChanges } from '../utils/check-deps-changes'
 import { getPackageJson } from '../utils/file'
 import { getDependantPackages } from '../utils/get-dependant-packages'
-import { isJsonOutput, setJsonResult } from '../utils/json-output'
+import { emitJsonEvent, isJsonOutput, setJsonResult } from '../utils/json-output'
 import { logger } from '../utils/logger'
 import { traversePkgDeps } from '../utils/traverse-pkg-deps'
 import { publishPackagesAndInstall } from '../verdaccio'
@@ -32,6 +32,7 @@ vi.mock('../verdaccio')
 vi.mock('../utils/json-output', async importOriginal => ({
   ...await importOriginal<typeof import('../utils/json-output')>(),
   setJsonResult: vi.fn(),
+  emitJsonEvent: vi.fn(),
   isJsonOutput: vi.fn(() => false),
 }))
 
@@ -809,6 +810,157 @@ describe('watcher', () => {
         copyFileMock.mockImplementation(async () => {})
         vi.useRealTimers()
       }
+    })
+  })
+
+  describe('watch-mode JSON events', () => {
+    function captureCallbacks() {
+      const callbacks: Record<string, Function> = {}
+      mockChokidarInstance.on.mock.calls.forEach(([event, callback]) => {
+        callbacks[event] = callback
+      })
+      return callbacks
+    }
+
+    beforeEach(() => {
+      vi.mocked(getPackageJson).mockReset().mockReturnValue(undefined)
+      vi.mocked(fs.existsSync).mockReset().mockReturnValue(true)
+      copyFileMock.mockImplementation(async () => {})
+    })
+
+    it('should sum up the initial copies in a ready event and report later copies one by one', async () => {
+      await watcher(mockSource, mockDestination, undefined, mockOptions)
+      const callbacks = captureCallbacks()
+
+      await callbacks.all('add', '/source/packages/package-a/index.js')
+      await callbacks.all('add', '/source/packages/package-a/dist/a.js')
+      await callbacks.ready()
+      await new Promise(resolve => setImmediate(resolve))
+
+      expect(vi.mocked(emitJsonEvent).mock.calls.map(([event]) => event)).toEqual([
+        {
+          event: 'ready',
+          mode: 'copy',
+          packages: ['package-a'],
+          copiedFiles: 2,
+        },
+      ])
+
+      await callbacks.all('change', '/source/packages/package-a/dist/a.js')
+      await new Promise(resolve => setImmediate(resolve))
+
+      expect(emitJsonEvent).toHaveBeenLastCalledWith({ event: 'copied', package: 'package-a', file: 'dist/a.js' })
+    })
+
+    it('should report a failed copy after the initial scan as an error event and keep watching', async () => {
+      vi.useFakeTimers()
+
+      try {
+        await watcher(mockSource, mockDestination, undefined, mockOptions)
+        const callbacks = captureCallbacks()
+        await callbacks.ready()
+        await vi.runAllTimersAsync()
+
+        copyFileMock.mockRejectedValue(new Error('EACCES'))
+        await callbacks.all('change', '/source/packages/package-a/index.js')
+        // Exhausts the retries. Without a handler the rejection would be unhandled and fail this test
+        await vi.runAllTimersAsync()
+
+        expect(emitJsonEvent).toHaveBeenLastCalledWith({
+          event: 'error',
+          error: { message: 'Failed to copy `packages/package-a/index.js`: EACCES' },
+        })
+        expect(process.exit).not.toHaveBeenCalled()
+
+        // Still watching: the next change is copied
+        copyFileMock.mockImplementation(async () => {})
+        await callbacks.all('change', '/source/packages/package-a/index.js')
+        await vi.runAllTimersAsync()
+
+        expect(emitJsonEvent).toHaveBeenLastCalledWith({ event: 'copied', package: 'package-a', file: 'index.js' })
+      }
+      finally {
+        copyFileMock.mockImplementation(async () => {})
+        vi.useRealTimers()
+      }
+    })
+
+    it('should only get ready once every initial copy is done, even when one of them failed', async () => {
+      vi.useFakeTimers()
+
+      try {
+        // index.js keeps failing, slow.js finishes late, and late.js changes while the others are still copying
+        let finishSlow = () => {}
+        copyFileMock.mockImplementation(async (src: string) => {
+          if (src.endsWith('index.js'))
+            throw new Error('EACCES')
+          if (src.endsWith('slow.js'))
+            await new Promise<void>((resolve) => { finishSlow = resolve })
+        })
+
+        await watcher(mockSource, mockDestination, undefined, mockOptions)
+        const callbacks = captureCallbacks()
+        await callbacks.all('add', '/source/packages/package-a/index.js')
+        await callbacks.all('add', '/source/packages/package-a/slow.js')
+        await callbacks.ready()
+        await callbacks.all('add', '/source/packages/package-a/late.js')
+        // index.js exhausts its retries
+        await vi.runAllTimersAsync()
+
+        expect(emitJsonEvent).not.toHaveBeenCalled()
+
+        finishSlow()
+        await vi.runAllTimersAsync()
+
+        expect(vi.mocked(emitJsonEvent).mock.calls.map(([event]) => event)).toEqual([
+          {
+            event: 'error',
+            error: { message: '1 file copy failed: EACCES' },
+          },
+          {
+            event: 'ready',
+            mode: 'copy',
+            packages: ['package-a'],
+            copiedFiles: 2,
+          },
+        ])
+        expect(process.exit).not.toHaveBeenCalled()
+      }
+      finally {
+        copyFileMock.mockImplementation(async () => {})
+        vi.useRealTimers()
+      }
+    })
+
+    it('should report a failed --force-verdaccio publish and still get ready', async () => {
+      vi.mocked(publishPackagesAndInstall).mockRejectedValueOnce(new Error('E401'))
+
+      await watcher(mockSource, mockDestination, undefined, { ...mockOptions, forceVerdaccio: true })
+      const callbacks = captureCallbacks()
+      await callbacks.ready()
+      await new Promise(resolve => setImmediate(resolve))
+
+      expect(vi.mocked(emitJsonEvent).mock.calls.map(([event]) => event)).toEqual([
+        {
+          event: 'error',
+          error: { message: 'E401' },
+        },
+        {
+          event: 'ready',
+          mode: 'copy',
+          packages: ['package-a'],
+          copiedFiles: 0,
+        },
+      ])
+    })
+
+    it('should report verdaccio as the mode after a --force-verdaccio publish', async () => {
+      await watcher(mockSource, mockDestination, undefined, { ...mockOptions, forceVerdaccio: true })
+      const callbacks = captureCallbacks()
+      await callbacks.ready()
+      await new Promise(resolve => setImmediate(resolve))
+
+      expect(emitJsonEvent).toHaveBeenCalledWith(expect.objectContaining({ event: 'ready', mode: 'verdaccio' }))
     })
   })
 

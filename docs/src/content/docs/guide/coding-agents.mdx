@@ -66,7 +66,7 @@ The source package also has to be a dependency (or devDependency) in the app's `
 
 ## Reading results
 
-With `--json`, stdout contains exactly one line when secco exits. A successful run:
+With `--scan-once --json`, stdout contains exactly one line when secco exits. A successful run:
 
 ```json
 { "ok": true, "mode": "copy", "packages": ["my-lib"], "copiedFiles": 12 }
@@ -85,6 +85,10 @@ A failed run:
 | `0` | The run finished. Check `ok`: a run that finds nothing to do exits with `0` but reports `"ok": false` |
 | `1` | An error, e.g. a missing config, an unknown flag, or a failed publish or install |
 | `130` / `143` | Stopped with `SIGINT` / `SIGTERM`. secco restores the source's `package.json`, removes its temporary `.npmrc` entries, and stops the local registry before exiting |
+
+## Watching in the background
+
+If your agent can run long-lived background processes, it can keep `secco --json` running instead of rerunning `secco --scan-once --json` after every edit. stdout then holds one JSON event per line: wait for `{"event":"ready",…}`, and after each edit for a `copied` event with the file you changed. `ready` doesn't mean everything worked: check for `error` events before it, and expect an `exit` event instead of `ready` if secco fails to start. A `warning` event tells you when secco needs a restart, for example because the library's dependencies changed. See [watch mode events](/reference/flags/#watch-mode-events) for all events.
 
 ## When Verdaccio kicks in
 
