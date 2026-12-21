@@ -75,9 +75,12 @@ function toErrorDetails(text: string): JsonErrorDetails {
       }
 }
 
+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4))
+
 /**
  * A synchronous write so the line isn't lost when process.exit() follows right after a log.
- * writeSync can write fewer bytes than asked, or none (EAGAIN) when a slow reader lets the pipe fill up, so keep going until everything is out
+ * writeSync can write fewer bytes than asked, or none (EAGAIN) when a slow reader lets the pipe fill up.
+ * Like a blocking pipe, wait for the reader then, but sleep in between instead of spinning on the CPU
  */
 function writeLine(value: JsonResult | JsonWatchEvent) {
   const line = Buffer.from(`${JSON.stringify(value)}\n`)
@@ -89,6 +92,7 @@ function writeLine(value: JsonResult | JsonWatchEvent) {
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EAGAIN')
         throw error
+      Atomics.wait(sleepBuffer, 0, 0, 10)
     }
   }
 }

@@ -438,30 +438,32 @@ export async function watcher(source: Source, destination: Destination, packages
       }
 
       const mode = usedVerdaccio ? 'verdaccio' : 'copy'
+
       // Not awaited: copies retry with backoff, chokidar doesn't need to wait for them
-      void settleInitialCopies().then(failures => finishInitialCopies(mode, failures))
+      if (scanOnce) {
+        Promise.all(allCopies)
+          .then(() => finishScanOnce(mode))
+          .catch((err: Error) => {
+            logger.error('One or more file copies failed:', err)
+            // The open watcher would otherwise keep a --scan-once run alive forever
+            quit(1)
+          })
+      }
+      else {
+        void settleInitialCopies().then(failures => markReady(mode, failures))
+      }
     })
 
-  function finishInitialCopies(mode: 'copy' | 'verdaccio', failures: Array<Error>) {
+  function markReady(mode: 'copy' | 'verdaccio', failures: Array<Error>) {
     if (failures.length > 0) {
       logger.error('One or more file copies failed:', failures[0])
-      // The open watcher would otherwise keep a --scan-once run alive forever
-      if (scanOnce) {
-        quit(1)
-        return
-      }
-      // In watch mode keep running so later changes can still be copied
+      // Keep running so later changes can still be copied
       emitJsonEvent({
         event: 'error',
         error: { message: `${failures.length} file ${failures.length === 1
           ? 'copy'
           : 'copies'} failed: ${failures[0].message}` },
       })
-    }
-
-    if (scanOnce) {
-      finishScanOnce(mode)
-      return
     }
 
     isReady = true

@@ -134,6 +134,27 @@ describe('enableJsonOutput', () => {
     expect(writeSyncMock.mock.calls.length).toBeGreaterThan(1)
   })
 
+  it('should wait and retry instead of throwing when the pipe is full (EAGAIN)', async () => {
+    const onceSpy = vi.spyOn(process, 'once').mockImplementation(() => process)
+    const waitSpy = vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out')
+    const { enableJsonOutput } = await import('../json-output')
+    let calls = 0
+    writeSyncMock.mockImplementation((_fd: number, buffer: Buffer, offset = 0) => {
+      calls += 1
+      if (calls <= 2)
+        throw Object.assign(new Error('EAGAIN'), { code: 'EAGAIN' })
+      written += buffer.subarray(offset).toString()
+      return buffer.length - offset
+    })
+
+    enableJsonOutput('result')
+    const onExit = onceSpy.mock.calls[0][1] as (code: number) => void
+    onExit(3)
+
+    expect(written).toBe('{"ok":false,"error":{"message":"secco exited with code 3"}}\n')
+    expect(waitSpy).toHaveBeenCalledTimes(2)
+  })
+
   describe('watch events', () => {
     async function setup(mode: 'result' | 'events' = 'events') {
       const onceSpy = vi.spyOn(process, 'once').mockImplementation(() => process)
