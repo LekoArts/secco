@@ -86,6 +86,10 @@ A failed run:
 | `1` | An error, e.g. a missing config, an unknown flag, or a failed publish or install |
 | `130` / `143` | Stopped with `SIGINT` / `SIGTERM`. secco restores the source's `package.json`, removes its temporary `.npmrc` entries, and stops the local registry before exiting |
 
+## Watching in the background
+
+If your agent can run long-lived background processes, it can keep `secco --json` running instead of rerunning `secco --scan-once --json` after every edit. stdout then holds one JSON event per line: wait for `{"event":"ready",…}`, and after each edit for a `copied` event with the file you changed. A `warning` event tells you when secco needs a restart, for example because the library's dependencies changed. See [watch mode events](/reference/flags/#watch-mode-events) for all events.
+
 ## When Verdaccio kicks in
 
 secco copies files into `node_modules` when it can (`"mode": "copy"`). It publishes the source to a temporary local [Verdaccio](https://verdaccio.org/) registry and installs it from there instead (`"mode": "verdaccio"`) when:

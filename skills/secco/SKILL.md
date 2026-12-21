@@ -10,7 +10,7 @@ secco copies a local package (the **source**) into another project (the **destin
 ## Rules
 
 - Run secco inside the destination (the project that depends on the library), not in the source.
-- Always run `secco --scan-once --json`. Never run bare `secco`: it starts a watch mode that never exits.
+- Always run `secco --scan-once --json`. Never run bare `secco`: it starts a watch mode that never exits. Only if you can manage background processes, `secco --json` watches and prints one event per line (see [reference.md](reference.md)).
 - Decide success by the `ok` field of the JSON result. Some failures exit with code 0.
 - Let secco do the linking. Don't use `npm link`, symlinks, or copy files into `node_modules` by hand, and don't edit the lockfile.
 - Under `--json`, stdout holds exactly one JSON line; logs go to stderr. Keep stderr for diagnosis.

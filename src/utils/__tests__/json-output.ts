@@ -3,9 +3,11 @@ import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildJsonResult } from '../json-output'
 
-const { writeSyncMock } = vi.hoisted(() => ({
+const { writeSyncMock, onExitMock } = vi.hoisted(() => ({
   writeSyncMock: vi.fn(),
+  onExitMock: vi.fn(),
 }))
+vi.mock('signal-exit', () => ({ onExit: onExitMock }))
 vi.mock('node:fs', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs')>(),
   writeSync: writeSyncMock,
@@ -67,6 +69,7 @@ describe('enableJsonOutput', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     writeSyncMock.mockReset()
+    onExitMock.mockReset()
     vi.resetModules()
   })
 
@@ -129,5 +132,91 @@ describe('enableJsonOutput', () => {
 
     expect(written).toBe('{"ok":false,"error":{"message":"secco exited with code 3"}}\n')
     expect(writeSyncMock.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  describe('watch events', () => {
+    async function setup() {
+      const onceSpy = vi.spyOn(process, 'once').mockImplementation(() => process)
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+      const { logger } = await import('../logger')
+      const mod = await import('../json-output')
+      mod.enableJsonOutput()
+      const processExit = onceSpy.mock.calls[0][1] as (code: number) => void
+      const signalExit = onExitMock.mock.calls[0][0] as (code: number | null, signal: string | null) => void
+      const lines = () => written.trim().split('\n').map(line => JSON.parse(line) as unknown)
+      return {
+        logger,
+        ...mod,
+        processExit,
+        signalExit,
+        lines,
+      }
+    }
+
+    it('should not print events outside watch mode', async () => {
+      const { emitJsonEvent, logger, signalExit } = await setup()
+
+      emitJsonEvent({ event: 'copied', package: 'a', file: 'index.js' })
+      logger.warn('Dependencies changed')
+      signalExit(null, 'SIGINT')
+
+      expect(written).toBe('')
+    })
+
+    it('should print one event per line, warnings included', async () => {
+      const { emitJsonEvent, enableJsonWatchEvents, logger, lines } = await setup()
+      enableJsonWatchEvents()
+
+      emitJsonEvent({
+        event: 'ready',
+        mode: 'copy',
+        packages: ['a'],
+        copiedFiles: 3,
+      })
+      emitJsonEvent({ event: 'copied', package: 'a', file: 'dist/index.js' })
+      logger.warn('Dependencies of `a` changed\n\nRestart secco to install them.')
+
+      expect(lines()).toEqual([
+        {
+          event: 'ready',
+          mode: 'copy',
+          packages: ['a'],
+          copiedFiles: 3,
+        },
+        { event: 'copied', package: 'a', file: 'dist/index.js' },
+        { event: 'warning', message: 'Dependencies of `a` changed', hint: 'Restart secco to install them.' },
+      ])
+    })
+
+    it('should end with an exit event when stopped by a signal', async () => {
+      const { emitJsonEvent, enableJsonWatchEvents, lines, processExit, signalExit } = await setup()
+      enableJsonWatchEvents()
+
+      signalExit(null, 'SIGTERM')
+      // Nothing after the exit event, even if the process emits 'exit' too
+      processExit(0)
+      emitJsonEvent({ event: 'copied', package: 'a', file: 'index.js' })
+
+      expect(lines()).toEqual([
+        { event: 'exit', ok: true, signal: 'SIGTERM' },
+      ])
+    })
+
+    it('should wrap errors in an exit event', async () => {
+      const { enableJsonWatchEvents, logger, lines, processExit, signalExit } = await setup()
+      enableJsonWatchEvents()
+
+      logger.fatal('No `.seccorc` file found')
+      processExit(1)
+      signalExit(1, null)
+
+      expect(lines()).toEqual([
+        {
+          event: 'exit',
+          ok: false,
+          error: { message: 'No `.seccorc` file found' },
+        },
+      ])
+    })
   })
 })

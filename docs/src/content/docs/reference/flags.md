@@ -47,7 +47,7 @@ Disable the copying of files into `node_modules` and always use Verdaccio. This 
 
 - **Commands:** `secco`, `secco packages`
 
-Print a single JSON result to stdout when the run finishes, and send all logs to stderr. Requires `--scan-once`. Using it without `--scan-once` exits with code 1.
+Print JSON to stdout and send all logs to stderr. With `--scan-once` you get a single result when the run finishes, in watch mode one event per line.
 
 This is meant for scripts and [coding agents](/guide/coding-agents/) that need to know whether a run worked without parsing logs:
 
@@ -66,3 +66,21 @@ When the run fails, `ok` is `false` and `error` holds the message and, if availa
 ```
 
 `mode` is `"copy"` when files were copied into `node_modules` and `"verdaccio"` when the packages were published to the local Verdaccio registry and installed from there. Exit codes are the same as without `--json`, so check `ok` instead: a run that finds nothing to do exits with code 0 but reports `"ok": false`.
+
+### Watch mode events
+
+Without `--scan-once`, secco prints one JSON object per line ([NDJSON](https://github.com/ndjson/ndjson-spec)) while it watches. Every object has an `event` field:
+
+| Event | When | Fields |
+| --- | --- | --- |
+| `ready` | The initial scan, install, and copies are done | `mode`, `packages`, `copiedFiles` (files copied so far) |
+| `copied` | A changed file was copied after `ready` | `package`, `file` (path inside the package) |
+| `warning` | Something needs your attention, e.g. a package's dependencies changed and secco has to be restarted to install them | `message`, `hint` |
+| `error` | Something failed but secco keeps watching, e.g. a file couldn't be copied | `error` with `message` and `hint` |
+| `exit` | Always the last line | `ok`, plus `signal` when stopped with `SIGINT`/`SIGTERM`, or `error` when secco failed |
+
+```jsonl
+{"event":"ready","mode":"copy","packages":["my-lib"],"copiedFiles":12}
+{"event":"copied","package":"my-lib","file":"dist/index.js"}
+{"event":"exit","ok":true,"signal":"SIGTERM"}
+```

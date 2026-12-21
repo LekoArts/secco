@@ -48,7 +48,7 @@ Failure:
 | Flag | Meaning |
 | --- | --- |
 | `-s`, `--scan-once` | Copy or publish once, then exit. Without it secco watches forever |
-| `--json` | Print the JSON result on stdout and logs on stderr. Requires `--scan-once` |
+| `--json` | Print JSON on stdout and logs on stderr: one result with `--scan-once`, otherwise one event per line (see below) |
 | `-f`, `--force-verdaccio` | Always publish to the local Verdaccio registry instead of copying |
 | `--verbose` | Debug logs and package manager output (on stderr under `--json`, where an install from the public registry shows its output only if it fails) |
 | `-h`, `--help` | Show help |
@@ -81,3 +81,15 @@ source.path=/absolute/path/to/library
 ```
 
 `source.path` is the only key. The source can be a single package or a monorepo with workspaces.
+
+## Watch mode events
+
+`secco --json` (without `--scan-once`) keeps watching and prints one JSON object per line on stdout. Only use it if you can run it as a background process and stop it later (`SIGTERM`).
+
+| Event | Meaning |
+| --- | --- |
+| `{"event":"ready","mode","packages","copiedFiles"}` | Initial scan done, edits are copied from now on |
+| `{"event":"copied","package","file"}` | A changed file was copied (`file` is relative to the package) |
+| `{"event":"warning","message","hint?"}` | Needs attention, e.g. dependencies changed: stop and rerun secco |
+| `{"event":"error","error":{"message","hint?"}}` | A copy failed, secco keeps watching |
+| `{"event":"exit","ok", …}` | Last line. `signal` when stopped, `error` when it failed |

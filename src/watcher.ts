@@ -10,7 +10,7 @@ import { checkDepsChanges } from './utils/check-deps-changes'
 import { createFileCopier } from './utils/copy-file'
 import { getPackageJson } from './utils/file'
 import { getDependantPackages } from './utils/get-dependant-packages'
-import { isJsonOutput, setJsonResult } from './utils/json-output'
+import { emitJsonEvent, isJsonOutput, setJsonResult } from './utils/json-output'
 import { logger } from './utils/logger'
 import { createPackageMatcher } from './utils/package-matcher'
 import { setDefaultSpawnStdio } from './utils/promisified-spawn'
@@ -64,6 +64,8 @@ export async function watcher(source: Source, destination: Destination, packages
   }
 
   let afterPackageInstallation = false
+  // Initial copies are summed up in the `ready` event, only later ones get their own event
+  let isReady = false
   let queuedCopies: Array<PrivateCopyPathArgs> = []
   const copyFile = createFileCopier()
 
@@ -75,11 +77,24 @@ export async function watcher(source: Source, destination: Destination, packages
 
       numOfCopiedFiles += 1
       logger.log(`Copied \`${relative(source.path, oldPath)}\` to \`${newPath}\``)
+      if (isReady) {
+        emitJsonEvent({
+          event: 'copied',
+          package: args.packageName,
+          file: relative(join('node_modules', args.packageName), newPath),
+        })
+      }
 
       resolve()
     }, (err: Error) => {
       if (retry >= MAX_COPY_RETRIES) {
         logger.error(err)
+        if (isReady) {
+          emitJsonEvent({
+            event: 'error',
+            error: { message: `Failed to copy \`${relative(source.path, oldPath)}\`: ${err.message}` },
+          })
+        }
         reject(err)
       }
       else {
@@ -165,6 +180,7 @@ export async function watcher(source: Source, destination: Destination, packages
     quit()
   }
 
+  let publishedWithVerdaccio = false
   if (forceVerdaccio) {
     let failed = false
 
@@ -179,6 +195,7 @@ export async function watcher(source: Source, destination: Destination, packages
           source,
           destination,
         })
+        publishedWithVerdaccio = true
       }
       else {
         // Use package manager inside destination repository to install dependencies
@@ -193,6 +210,16 @@ export async function watcher(source: Source, destination: Destination, packages
     catch (e) {
       failed = true
       logger.error(e)
+      if (!scanOnce) {
+        emitJsonEvent({
+          event: 'error',
+          error: {
+            message: e instanceof Error
+              ? e.message
+              : String(e),
+          },
+        })
+      }
     }
 
     if (scanOnce) {
@@ -242,7 +269,7 @@ export async function watcher(source: Source, destination: Destination, packages
   let isPublishing = false
   const waitFor = new Set()
   let anyPackageNotInstalled = false
-  let usedVerdaccio = false
+  let usedVerdaccio = publishedWithVerdaccio
 
   const matchPackage = createPackageMatcher(packageNamesToFilePath)
 
@@ -352,9 +379,11 @@ export async function watcher(source: Source, destination: Destination, packages
         }
       }
 
-      const localCopies = [
-        copyPath({ oldPath: file, newPath: nodeModulesFilePath, packageName }),
-      ]
+      const copy = copyPath({ oldPath: file, newPath: nodeModulesFilePath, packageName })
+      // Nothing awaits copies after the initial scan. The failure is already logged, so keep watching instead of crashing on an unhandled rejection
+      if (isReady)
+        copy.catch(() => {})
+      const localCopies = [copy]
 
       allCopies = allCopies.concat(localCopies)
     })
@@ -409,12 +438,34 @@ export async function watcher(source: Source, destination: Destination, packages
       // All files watched, quit once all files are copied and scanOnce is true
       Promise.all(allCopies)
         .then(() => {
-          if (scanOnce)
+          if (scanOnce) {
             finishScanOnce(usedVerdaccio ? 'verdaccio' : 'copy')
+            return
+          }
+          isReady = true
+          emitJsonEvent({
+            event: 'ready',
+            mode: usedVerdaccio ? 'verdaccio' : 'copy',
+            packages: allPackagesToWatch,
+            copiedFiles: numOfCopiedFiles,
+          })
         })
-        .catch((err) => {
+        .catch((err: Error) => {
           // In watch mode keep running so later changes can still be copied
           logger.error('One or more file copies failed:', err)
+          if (!scanOnce) {
+            emitJsonEvent({
+              event: 'error',
+              error: { message: `One or more file copies failed: ${err.message}` },
+            })
+            isReady = true
+            emitJsonEvent({
+              event: 'ready',
+              mode: usedVerdaccio ? 'verdaccio' : 'copy',
+              packages: allPackagesToWatch,
+              copiedFiles: numOfCopiedFiles,
+            })
+          }
           // The open watcher would otherwise keep a --scan-once run alive forever
           if (scanOnce)
             quit(1)

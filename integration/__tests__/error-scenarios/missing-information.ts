@@ -40,13 +40,17 @@ describe('missing information', () => {
     expect(stderr).toContain('No `.seccorc` file found in')
   })
 
-  it('should require --scan-once when --json is set', () => {
+  it('should print the error as an exit event in watch mode with --json', () => {
     const { exitCode, stdout } = SeccoCLI().setFixture('empty').invokeStreams(['--json'])
 
     expect(exitCode).toBe(1)
-    expect(JSON.parse(stdout)).toEqual({
+    expect(stdout).toMatch(/^[^\n]+\n$/)
+    expect(JSON.parse(stdout)).toMatchObject({
+      event: 'exit',
       ok: false,
-      error: { message: 'The --json flag only works together with --scan-once.', hint: 'Run `secco --scan-once --json` instead.' },
+      error: {
+        message: expect.stringContaining('No `.seccorc` file found in'),
+      },
     })
   })
 
