@@ -78,6 +78,9 @@ export async function restore(argv: RestoreArgs) {
       }
     }
     else if (!fs.existsSync(path) || fs.readFileSync(path).toString('base64') !== original.data) {
+      // Tighten the mode before writing, the file may contain registry credentials
+      if (fs.existsSync(path))
+        fs.chmodSync(path, original.mode)
       fs.writeFileSync(path, Buffer.from(original.data, 'base64'), { mode: original.mode })
       logger.log(`Restored \`${relative(cwd, path)}\``)
     }

@@ -153,6 +153,16 @@ export function recordRestoreState({ cwd, manifestPaths, packages, recordUnliste
  * Delete the states of destinations that were deleted (e.g. temporary directories), so they don't pile up in the cache.
  * A state that can't be read is left alone, it might still be someone's only way back. So is a destination whose parent directory is missing too, it might be on an unmounted drive.
  */
+function isMissing(path: string) {
+  try {
+    fs.statSync(path)
+    return false
+  }
+  catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT'
+  }
+}
+
 function pruneRestoreStates() {
   const stateDir = dirname(getRestoreStatePath(''))
   if (!fs.existsSync(stateDir))
@@ -165,7 +175,7 @@ function pruneRestoreStates() {
     const path = join(stateDir, file)
     try {
       const { cwd } = JSON.parse(fs.readFileSync(path, 'utf8')) as RestoreState
-      if (typeof cwd === 'string' && !fs.existsSync(cwd) && fs.existsSync(dirname(cwd)))
+      if (typeof cwd === 'string' && isMissing(cwd) && fs.existsSync(dirname(cwd)))
         fs.rmSync(path)
     }
     catch {}
