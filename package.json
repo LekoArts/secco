@@ -63,14 +63,14 @@
     "rc9": "^3.1.0",
     "signal-exit": "^4.1.0",
     "valibot": "^1.6.0",
-    "verdaccio": "^7.2.0",
+    "verdaccio": "^7.2.1",
     "yaml": "^2.9.1",
     "yargs": "^18.2.1"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^10.0.0",
     "@changesets/cli": "^3.2.0",
-    "@tanstack/oracles": "^0.0.7",
+    "@tanstack/oracles": "^0.0.11",
     "@total-typescript/ts-reset": "^0.6.1",
     "@types/fs-extra": "^11.0.4",
     "@types/js-yaml": "^4.0.9",
@@ -89,7 +89,7 @@
     "publint": "^0.3.25",
     "simple-git-hooks": "^2.14.0",
     "strip-ansi": "^8.0.0",
-    "tsdown": "^0.23.11",
+    "tsdown": "^0.23.13",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2"
   },
