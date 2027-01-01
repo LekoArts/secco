@@ -83,7 +83,7 @@
     "changesets-changelog-github-local": "^1.0.1",
     "eslint": "^10.17.0",
     "eslint-plugin-depend": "^1.5.0",
-    "fast-check": "^4.11.1",
+    "fast-check": "^5.0.1",
     "get-port": "^7.2.0",
     "lint-staged": "^17.7.1",
     "publint": "^0.3.25",
